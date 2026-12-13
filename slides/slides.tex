@@ -1,0 +1,135 @@
+\documentclass[aspectratio=169]{beamer}
+\usetheme{Madrid}
+\usecolortheme{default}
+\usepackage[utf8]{inputenc}
+\usepackage[T5]{fontenc}
+\usepackage{booktabs,graphicx,amsmath}
+
+\definecolor{hustnavy}{HTML}{0B2A5B}
+\definecolor{hustred}{HTML}{C8102E}
+\setbeamercolor{palette primary}{bg=hustnavy,fg=white}
+\setbeamercolor{palette secondary}{bg=hustred,fg=white}
+\setbeamercolor{structure}{fg=hustnavy}
+\setbeamercolor{frametitle}{bg=hustnavy,fg=white}
+\setbeamertemplate{navigation symbols}{}
+
+\title[3D Rocket Descent RL]{3D 6-DoF Rocket Descent Using Reinforcement Learning}
+\subtitle{Multi-Baseline Comparison on Kaggle GPU (PID-3D, LQR-3D, A2C, PPO, TD3, SAC)}
+\author[Group 18]{Nguyễn Anh Triết -- Lê Quang Huy -- Nguyễn Lê Đức Anh \\ Nguyễn Ngọc Linh -- Nguyễn Tuấn Sơn}
+\institute[HUST]{Hanoi University of Science and Technology \\ Instructor: Prof. Pham Van Hai}
+\date{December 2026}
+
+\begin{document}
+
+\begin{frame}
+\titlepage
+\end{frame}
+
+\begin{frame}{Agenda}
+\begin{enumerate}
+    \item Problem Statement: Why 3D 6-DoF Vertical Landing?
+    \item 3D Physics Simulator \& MDP Formulation (26-D State, 6-D Action)
+    \item Six Controllers Compared: Classic Control vs. Deep RL
+    \item Experimental Setup on Kaggle GPU (Tesla T4)
+    \item Quantitative Results, Trajectories \& Failure Analysis
+    \item Interactive 3D WebGL Sandbox Demo \& Takeaways
+\end{enumerate}
+\end{frame}
+
+\begin{frame}{1. Problem Statement: Moving from 2D to Full 3D 6-DoF}
+\begin{columns}
+\column{0.55\textwidth}
+\begin{itemize}
+    \item \textbf{Time-Varying Mass \& CoG:} Propellant burns down, shifting $z_{\text{cg}}(t)$ and inertia tensor $I(t)$.
+    \item \textbf{Bounded Actuators:} Main throttle $\in \{0\} \cup [40\%, 100\%]$, 2-axis gimbal $\pm 15^\circ$, 3-axis cold-gas RCS.
+    \item \textbf{3D Wind \& Gusts:} Crosswinds along both $X$ and $Z$ plus Ornstein--Uhlenbeck gusts induce coupled roll-pitch-yaw torque.
+\end{itemize}
+\column{0.42\textwidth}
+\begin{block}{Landing Success Criteria}
+\begin{itemize}
+    \item Pad radius: $\sqrt{x^2+z^2} < 10\,\text{m}$
+    \item Vertical speed: $|v_y| < 2.0\,\text{m/s}$
+    \item Lateral speed: $\sqrt{v_x^2+v_z^2} < 1.0\,\text{m/s}$
+    \item Tilt from vertical: $\theta < 10^\circ$
+\end{itemize}
+\end{block}
+\end{columns}
+\end{frame}
+
+\begin{frame}{2. 3D Simulator \& MDP Design}
+\begin{itemize}
+    \item \textbf{State ($\mathbb{R}^{26}$):} $(x,y,z)$, $(v_x,v_y,v_z)$, unit quaternion $(q_w,q_x,q_y,q_z)$, angular rates $(\omega_x,\omega_y,\omega_z)$, fuel fraction, 4 leg sensors, 6 previous actions, $(w_x,w_z)$ wind.
+    \item \textbf{Action ($\mathbb{R}^6$):} $[\text{throttle}, \delta_x, \delta_z, \text{rcs}_x, \text{rcs}_z, \text{rcs}_{\text{roll}}]$.
+    \item \textbf{Shaped Reward:} $r_t = \Phi(s_{t+1}) - \Phi(s_t) - 0.3\,T_t - 0.05\,\|u_{\text{rcs}}\|_1 + r_{\text{term}}$, with $+100$ landed / $-100$ crash.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{3. Six Controllers Compared}
+\begin{columns}
+\column{0.48\textwidth}
+\begin{block}{Classical Control Baselines}
+\begin{itemize}
+    \item \textbf{PID-3D:} Dual-loop 3D velocity + quaternion attitude error, tuned on seed 77.
+    \item \textbf{LQR-3D:} Fuel-scheduled discrete-time Riccati controller around hover.
+\end{itemize}
+\end{block}
+\column{0.48\textwidth}
+\begin{block}{Deep RL Agents (PyTorch GPU)}
+\begin{itemize}
+    \item \textbf{A2C:} Synchronous unclipped actor-critic.
+    \item \textbf{PPO:} Clipped surrogate ($\epsilon=0.2$) + GAE.
+    \item \textbf{TD3:} Twin Q-critics + delayed deterministic policy.
+    \item \textbf{SAC:} Max-entropy off-policy squashed Gaussian.
+\end{itemize}
+\end{block}
+\end{columns}
+\end{frame}
+
+\begin{frame}{4. Training Convergence on Kaggle GPU}
+\centering
+\includegraphics[width=0.92\textwidth]{plots/training_curves_3d.png}
+\end{frame}
+
+\begin{frame}{5. Quantitative Benchmark (500 Episodes / Condition)}
+\centering
+\small
+\begin{tabular}{lccccc}
+\toprule
+\textbf{Method} & \textbf{Nominal Succ.} & \textbf{Rand. Succ.} & \textbf{Rand. Fuel} & \textbf{Rand. Speed} & \textbf{Pad Err} \\
+\midrule
+PPO & 99.2\% & 42.6\% & 51.9 kg & 1.19 & 5.70 m \\
+SAC & 0.0\% & 0.0\% & 0.0 kg & 0.00 & 0.00 m \\
+TD3 & 0.0\% & 0.0\% & 0.0 kg & 0.00 & 0.00 m \\
+A2C & 0.0\% & 0.0\% & 0.0 kg & 0.00 & 0.00 m \\
+PID-3D & 100.0\% & 88.4\% & 39.9 kg & 1.72 & 3.32 m \\
+LQR-3D & 100.0\% & 71.2\% & 40.2 kg & 1.47 & 5.08 m \\
+\bottomrule
+\end{tabular}
+\end{frame}
+
+\begin{frame}{6. Success Rate \& Fuel Efficiency Comparison}
+\centering
+\includegraphics[width=0.92\textwidth]{plots/benchmark_bars_3d.png}
+\end{frame}
+
+\begin{frame}{7. 3D Descent Trajectories (Randomized Wind)}
+\centering
+\includegraphics[width=0.95\textwidth]{plots/trajectories_3d.png}
+\end{frame}
+
+\begin{frame}{8. Touchdown Accuracy Distribution}
+\centering
+\includegraphics[width=0.95\textwidth]{plots/touchdown_scatter_3d.png}
+\end{frame}
+
+\begin{frame}{9. Conclusion \& Interactive 3D Demo}
+\begin{itemize}
+    \item Upgraded full pipeline from 2D planar to \textbf{3D 6-DoF quaternion dynamics}.
+    \item Benchmarked \textbf{6 algorithms} fairly on identical Nominal (seed 1001) and Randomized (seed 2002) test suites on Kaggle GPU.
+    \item Built \texttt{rocket\_3d\_sandbox.html} (Three.js WebGL) for live side-by-side 3D comparison during defense.
+\end{itemize}
+\vspace{0.4cm}
+\centering\Large\bfseries\color{hustred} Thank you! Questions?
+\end{frame}
+
+\end{document}
