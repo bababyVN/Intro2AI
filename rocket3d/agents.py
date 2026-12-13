@@ -93,7 +93,7 @@ def export_sequential_weights(seq: nn.Sequential) -> list[dict]:
 class ActorCriticNet(nn.Module):
     """Shared-style decoupled Actor-Critic MLP for PPO and A2C."""
 
-    def __init__(self, obs_dim: int, act_dim: int, hidden: tuple[int, ...] = (256, 256)):
+    def __init__(self, obs_dim: int, act_dim: int, hidden: tuple[int, ...] = (128, 128)):
         super().__init__()
         self.actor = build_mlp(obs_dim, hidden, act_dim, act_fn=nn.Tanh)
         self.critic = build_mlp(obs_dim, hidden, 1, act_fn=nn.Tanh)
@@ -104,7 +104,7 @@ class ActorCriticNet(nn.Module):
 
     def get_action_and_value(self, obs: torch.Tensor, action: torch.Tensor | None = None):
         mean = self.actor(obs)
-        std = torch.exp(torch.clamp(self.log_std, -2.5, 0.0)).expand_as(mean)
+        std = torch.exp(torch.clamp(self.log_std, -2.5, -0.2)).expand_as(mean)
         dist = torch.distributions.Normal(mean, std)
         if action is None:
             action = dist.sample()
@@ -126,7 +126,7 @@ class OnPolicyAgent:
         obs_dim: int,
         act_dim: int,
         device: torch.device,
-        hidden: tuple[int, ...] = (256, 256),
+        hidden: tuple[int, ...] = (128, 128),
         lr: float = 3e-4,
         gamma: float = 0.99,
         gae_lambda: float = 0.95,
@@ -333,7 +333,7 @@ class ReplayBuffer:
 
 
 class TwinQNet(nn.Module):
-    def __init__(self, obs_dim: int, act_dim: int, hidden: tuple[int, ...] = (256, 256)):
+    def __init__(self, obs_dim: int, act_dim: int, hidden: tuple[int, ...] = (128, 128)):
         super().__init__()
         self.q1 = build_mlp(obs_dim + act_dim, hidden, 1, act_fn=nn.ReLU)
         self.q2 = build_mlp(obs_dim + act_dim, hidden, 1, act_fn=nn.ReLU)
@@ -346,7 +346,7 @@ class TwinQNet(nn.Module):
 class SquashedGaussianActor(nn.Module):
     """SAC actor outputting squashed tanh Gaussian actions."""
 
-    def __init__(self, obs_dim: int, act_dim: int, hidden: tuple[int, ...] = (256, 256)):
+    def __init__(self, obs_dim: int, act_dim: int, hidden: tuple[int, ...] = (128, 128)):
         super().__init__()
         self.trunk = build_mlp(obs_dim, hidden, act_dim * 2, act_fn=nn.ReLU)
 
@@ -374,12 +374,12 @@ class SACAgent:
         obs_dim: int,
         act_dim: int,
         device: torch.device,
-        hidden: tuple[int, ...] = (256, 256),
+        hidden: tuple[int, ...] = (128, 128),
         lr: float = 3e-4,
         gamma: float = 0.99,
         tau: float = 0.005,
-        reward_scale: float = 0.15,
-        init_alpha: float = 0.1,
+        reward_scale: float = 0.10,
+        init_alpha: float = 0.05,
         buffer_capacity: int = 500_000,
         batch_size: int = 256,
     ):
@@ -487,15 +487,15 @@ class TD3Agent:
         obs_dim: int,
         act_dim: int,
         device: torch.device,
-        hidden: tuple[int, ...] = (256, 256),
+        hidden: tuple[int, ...] = (128, 128),
         lr: float = 3e-4,
         gamma: float = 0.99,
         tau: float = 0.005,
         policy_noise: float = 0.2,
         noise_clip: float = 0.5,
         policy_delay: int = 2,
-        expl_noise: float = 0.15,
-        reward_scale: float = 0.15,
+        expl_noise: float = 0.12,
+        reward_scale: float = 0.10,
         buffer_capacity: int = 500_000,
         batch_size: int = 256,
     ):

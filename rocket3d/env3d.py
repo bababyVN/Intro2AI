@@ -441,6 +441,7 @@ class RocketLanding3DEnv(gym.Env):
         self.action_space = spaces.Box(-1.0, 1.0, shape=(c.act_dim,), dtype=np.float32)
 
     def reset(self, *, seed: int | None = None, options: dict | None = None):
+        super().reset(seed=seed)
         if seed is not None:
             self.vec.rng = np.random.default_rng(seed)
         obs = self.vec.reset()

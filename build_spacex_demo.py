@@ -445,11 +445,11 @@ class LQR3D {
 }
 
 const CTL_LIST = [
-  { id: "PPO", label: "PPO (Deep RL · 99.2% Nom)" },
+  { id: "SAC", label: "SAC (Deep RL · 93.0% Nom / 63.2% Rand)" },
+  { id: "PPO", label: "PPO (Deep RL · 92.2% Nom / 31.8kg Fuel)" },
   { id: "PID-3D", label: "PID-3D (Classic · 88.4% Rand)" },
   { id: "LQR-3D", label: "LQR-3D (Optimal · 71.2% Rand)" },
-  { id: "SAC", label: "SAC (Deep RL)" },
-  { id: "TD3", label: "TD3 (Deep RL)" },
+  { id: "TD3", label: "TD3 (Deep RL · 34.4% Nom)" },
 ];
 function buildCtl(id) {
   if (id === "PID-3D") return new PID3D(DATA.pid);
@@ -770,7 +770,7 @@ for (const c of CTL_LIST) {
   sel1.add(new Option(c.label, c.id));
   sel2.add(new Option(c.label, c.id));
 }
-sel1.value = "PPO";
+sel1.value = "SAC";
 sel2.value = "PID-3D";
 
 function entryGuidance(sim) {

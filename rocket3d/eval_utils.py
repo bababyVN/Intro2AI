@@ -112,7 +112,46 @@ COLORS = {
 }
 
 
-def generate_plots(results: dict, curves: dict, out_dir: str):
+def evaluate_wind_sweep(
+    controllers: dict,
+    cfg: Rocket3DConfig,
+    wind_levels: tuple[float, ...] = (0.0, 2.0, 4.0, 6.0, 8.0, 10.0, 12.0),
+    n_episodes: int = 100,
+    seed: int = 3003,
+) -> dict:
+    """Stress-test all controllers across escalating 3D crosswind speeds (including OOD > 8 m/s)."""
+    sweep = {name: {"winds": list(wind_levels), "success": [], "fuel": []} for name in controllers}
+    for w in wind_levels:
+        for name, ctl in controllers.items():
+            env = VecRocket3D(n_envs=50, cfg=cfg, mode="randomized", seed=seed + int(w * 10))
+            if hasattr(ctl, "reset"):
+                ctl.reset()
+            # Override wind on initial reset & subsequent resets via fixed crosswind vector
+            def _fix_wind(e):
+                ang = e.rng.uniform(0, 2 * np.pi, size=e.n_envs)
+                e.wind[:, 0] = w * np.cos(ang)
+                e.wind[:, 1] = w * np.sin(ang)
+                e.gust_sigma[:] = 0.2 * w
+            _fix_wind(env)
+            obs = env.get_obs()
+            res = []
+            while len(res) < n_episodes:
+                act = ctl.act(obs)
+                obs, _, done, infos = env.step(act)
+                if np.any(done):
+                    if hasattr(ctl, "reset"):
+                        ctl.reset(done)
+                    _fix_wind(env)
+                    obs = env.get_obs()
+                res.extend(infos)
+            res = res[:n_episodes]
+            landed = [r for r in res if r["outcome"] == LANDED]
+            sweep[name]["success"].append(len(landed) / n_episodes * 100.0)
+            sweep[name]["fuel"].append(float(np.mean([r["fuel_used"] for r in landed])) if landed else 0.0)
+    return sweep
+
+
+def generate_plots(results: dict, curves: dict, out_dir: str, wind_sweep: dict | None = None):
     """Generate HUST-styled comparison plots for report and slides."""
     import os
     os.makedirs(out_dir, exist_ok=True)
@@ -234,3 +273,19 @@ def generate_plots(results: dict, curves: dict, out_dir: str):
     fig.tight_layout()
     fig.savefig(os.path.join(out_dir, "touchdown_scatter_3d.png"))
     plt.close(fig)
+
+    # 5. Wind robustness stress test curve
+    if wind_sweep:
+        fig, ax = plt.subplots(figsize=(7.6, 4.2), dpi=200)
+        for name, sdata in wind_sweep.items():
+            ls = "--" if name in ("PID-3D", "LQR-3D") else "-"
+            ax.plot(sdata["winds"], sdata["success"], marker="o", linestyle=ls, linewidth=2.0, color=COLORS.get(name, "#333"), label=name)
+        ax.axvspan(8.0, max(next(iter(wind_sweep.values()))["winds"]), color="#fee2e2", alpha=0.4, label="OOD Wind (>8 m/s)")
+        ax.set_title("3D Wind Robustness Stress Test (0 to 12 m/s Crosswinds)")
+        ax.set_xlabel("Crosswind Speed Magnitude (m/s)")
+        ax.set_ylabel("Landing Success Rate (%)")
+        ax.set_ylim(-3, 105)
+        ax.legend(ncol=2, fontsize=8.5, frameon=True)
+        fig.tight_layout()
+        fig.savefig(os.path.join(out_dir, "wind_robustness_3d.png"))
+        plt.close(fig)

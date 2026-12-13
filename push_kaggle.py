@@ -9,7 +9,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 KERNEL_DIR = os.path.join(ROOT, "kaggle_kernel")
-KERNEL_SLUG = "rocket-descent-3d-rl-benchmark"
+KERNEL_SLUG = "rocket-descent-3d-rl-v3"
 
 
 def read_src(rel_path: str) -> str:
@@ -111,7 +111,7 @@ def main():
 
     meta = {
         "id": f"{username}/{KERNEL_SLUG}",
-        "title": "Rocket Descent 3D RL Benchmark",
+        "title": "Rocket Descent 3D RL v3",
         "code_file": "kaggle_runner.ipynb",
         "language": "python",
         "kernel_type": "notebook",

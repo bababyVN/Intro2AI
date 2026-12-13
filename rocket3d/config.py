@@ -50,10 +50,10 @@ class Rocket3DConfig:
     w_v: float = 50.0
     w_theta: float = 50.0
     w_leg: float = 10.0
-    c_fuel: float = 0.30
+    c_fuel: float = 0.35
     c_rcs: float = 0.05
-    c_time: float = 0.20
-    r_land: float = 200.0
+    c_time: float = 0.25
+    r_land: float = 250.0
     r_crash: float = -100.0
     d_scale: float = 100.0
     v_scale: float = 20.0

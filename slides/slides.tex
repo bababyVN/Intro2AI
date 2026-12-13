@@ -30,7 +30,7 @@
     \item Problem Statement: Why 3D 6-DoF Vertical Landing?
     \item 3D Physics Simulator \& MDP Formulation (26-D State, 6-D Action)
     \item Six Controllers Compared: Classic Control vs. Deep RL
-    \item Experimental Setup on Kaggle GPU (Tesla T4)
+    \item Experimental Setup on Kaggle GPU (cpu)
     \item Quantitative Results, Trajectories \& Failure Analysis
     \item Interactive 3D WebGL Sandbox Demo \& Takeaways
 \end{enumerate}
@@ -60,7 +60,7 @@
 \begin{itemize}
     \item \textbf{State ($\mathbb{R}^{26}$):} $(x,y,z)$, $(v_x,v_y,v_z)$, unit quaternion $(q_w,q_x,q_y,q_z)$, angular rates $(\omega_x,\omega_y,\omega_z)$, fuel fraction, 4 leg sensors, 6 previous actions, $(w_x,w_z)$ wind.
     \item \textbf{Action ($\mathbb{R}^6$):} $[\text{throttle}, \delta_x, \delta_z, \text{rcs}_x, \text{rcs}_z, \text{rcs}_{\text{roll}}]$.
-    \item \textbf{Shaped Reward:} $r_t = \Phi(s_{t+1}) - \Phi(s_t) - 0.3\,T_t - 0.05\,\|u_{\text{rcs}}\|_1 + r_{\text{term}}$, with $+100$ landed / $-100$ crash.
+    \item \textbf{Shaped Reward:} $r_t = \Phi(s_{t+1}) - \Phi(s_t) - 0.35\,T_t - 0.05\,\|u_{\text{rcs}}\|_1 - 0.25 + r_{\text{term}}$, with $+250$ landed / $-100$ crash.
 \end{itemize}
 \end{frame}
 
@@ -97,10 +97,10 @@
 \toprule
 \textbf{Method} & \textbf{Nominal Succ.} & \textbf{Rand. Succ.} & \textbf{Rand. Fuel} & \textbf{Rand. Speed} & \textbf{Pad Err} \\
 \midrule
-PPO & 99.2\% & 42.6\% & 51.9 kg & 1.19 & 5.70 m \\
-SAC & 0.0\% & 0.0\% & 0.0 kg & 0.00 & 0.00 m \\
-TD3 & 0.0\% & 0.0\% & 0.0 kg & 0.00 & 0.00 m \\
-A2C & 0.0\% & 0.0\% & 0.0 kg & 0.00 & 0.00 m \\
+PPO & 92.2\% & 13.4\% & 39.0 kg & 1.25 & 7.12 m \\
+SAC & 93.0\% & 63.2\% & 39.3 kg & 1.69 & 3.98 m \\
+TD3 & 34.4\% & 13.8\% & 39.2 kg & 1.89 & 3.81 m \\
+A2C & 30.2\% & 0.0\% & 0.0 kg & 0.00 & 0.00 m \\
 PID-3D & 100.0\% & 88.4\% & 39.9 kg & 1.72 & 3.32 m \\
 LQR-3D & 100.0\% & 71.2\% & 40.2 kg & 1.47 & 5.08 m \\
 \bottomrule
@@ -122,7 +122,12 @@ LQR-3D & 100.0\% & 71.2\% & 40.2 kg & 1.47 & 5.08 m \\
 \includegraphics[width=0.95\textwidth]{plots/touchdown_scatter_3d.png}
 \end{frame}
 
-\begin{frame}{9. Conclusion \& Interactive 3D Demo}
+\begin{frame}{9. Out-of-Distribution Wind Robustness (0--12 m/s)}
+\centering
+\includegraphics[width=0.84\textwidth]{plots/wind_robustness_3d.png}
+\end{frame}
+
+\begin{frame}{10. Conclusion \& Interactive SpaceX 3D Demo}
 \begin{itemize}
     \item Upgraded full pipeline from 2D planar to \textbf{3D 6-DoF quaternion dynamics}.
     \item Benchmarked \textbf{6 algorithms} fairly on identical Nominal (seed 1001) and Randomized (seed 2002) test suites on Kaggle GPU.

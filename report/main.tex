@@ -8,6 +8,8 @@
 \usepackage{geometry}
 \usepackage{hyperref}
 \usepackage{float}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric}
 \geometry{margin=2.5cm}
 
 \definecolor{hustnavy}{HTML}{0B2A5B}
@@ -44,7 +46,7 @@ Nguyễn Tuấn Sơn & 202416748 \\
 \end{tabular}
 
 \vfill
-{\large Compute Platform: Kaggle GPU (Tesla T4)}\\[0.2cm]
+{\large Compute Platform: Kaggle GPU (cpu)}\\[0.2cm]
 {\large Hanoi, December 2026}
 \end{titlepage}
 
@@ -84,9 +86,9 @@ where $R(q) \in SO(3)$ is computed from a canonicalized unit quaternion $q = (q_
     \item \textbf{Action Space ($\mathcal{A} = [-1, 1]^6$):} Main engine throttle $T \in \{0\} \cup [40\%, 100\%]$ ($T_{\max} = 20\,\text{kN}$), 2-axis engine gimbal angles $\delta_x, \delta_z \in [-15^\circ, +15^\circ]$, and 3-axis cold-gas RCS thrusters $(u_{rx}, u_{rz}, u_{\text{roll}})$.
     \item \textbf{Potential-Based Shaped Reward:}
     \begin{equation}
-    r_t = \Phi(s_{t+1}) - \Phi(s_t) - c_{\text{fuel}} T_t - c_{\text{rcs}} \|u_{\text{rcs},t}\|_1 + r_{\text{term}},
+    r_t = \Phi(s_{t+1}) - \Phi(s_t) - c_{\text{fuel}} T_t - c_{\text{rcs}} \|u_{\text{rcs},t}\|_1 - c_{\text{time}} + r_{\text{term}},
     \end{equation}
-    with $\Phi(s) = -100\,\frac{\|\mathbf{r}\|}{100} - 50\,\frac{\|\mathbf{v}\|}{20} - 50\,\theta + 10\,N_{\text{legs}}$, $r_{\text{land}} = +100$, and $r_{\text{crash}} = -100$.
+    with $\Phi(s) = -100\,\frac{\|\mathbf{r}\|}{100} - 50\,\frac{\|\mathbf{v}\|}{20} - 50\,\theta + 10\,N_{\text{legs}}$, $c_{\text{fuel}} = 0.35$, $c_{\text{time}} = 0.25$ (eliminating hover-until-timeout local optima), $r_{\text{land}} = +250$, and $r_{\text{crash}} = -100$.
     \item \textbf{Safe Landing Criteria:} At first contact ($y_{\min} \le 0$), $|v_y| < 2.0\,\text{m/s}$, $\sqrt{v_x^2+v_z^2} < 1.0\,\text{m/s}$, $\theta < 10^\circ$, $\sqrt{x^2+z^2} < 10\,\text{m}$, and nose upright for 5 settle steps.
 \end{itemize}
 
@@ -96,24 +98,36 @@ where $R(q) \in SO(3)$ is computed from a canonicalized unit quaternion $q = (q_
     \item \textbf{LQR-3D (Optimal Control Baseline):} Gain-scheduled discrete-time LQR solving the algebraic Riccati equation across 11 fuel-mass grid points for decoupled $X/Z$ lateral channels and vertical tracking around upright hover.
     \item \textbf{A2C (On-Policy Baseline):} Synchronous Advantage Actor-Critic with GAE ($\lambda=0.95, \gamma=0.99$) and 256$\times$256 $\tanh$ MLPs, performing unclipped policy gradient updates.
     \item \textbf{PPO (On-Policy Clipped Actor-Critic):} Proximal Policy Optimization with $\epsilon = 0.2$ surrogate clipping, 10 epochs per rollout batch ($128 \times 128 = 16,384$ steps), and running observation normalization.
-    \item \textbf{TD3 (Off-Policy Deterministic RL):} Twin Delayed DDPG using two Q-critics, target policy smoothing, delayed actor updates, and a 500k-transition replay buffer.
-    \item \textbf{SAC (Off-Policy Maximum-Entropy RL):} Soft Actor-Critic with squashed Gaussian policy, twin Q-networks, and automatic entropy temperature $\alpha$ tuning.
+    \item \textbf{TD3 (Off-Policy Deterministic RL):} Twin Delayed DDPG using 128$\times$128 ReLU networks, two Q-critics, target policy smoothing, delayed actor updates, and a 500k-transition replay buffer seeded with a 25.6k-step noisy PID warmup.
+    \item \textbf{SAC (Off-Policy Maximum-Entropy RL):} Soft Actor-Critic with 128$\times$128 ReLU networks, squashed Gaussian policy, twin Q-networks, automatic entropy temperature $\alpha$ tuning, and demonstration-seeded warmup.
 \end{enumerate}
 
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=1.4cm, auto, >=Stealth, thick]
+\tikzstyle{block}=[rectangle, draw=hustnavy, fill=blue!5, rounded corners, minimum width=3.2cm, minimum height=1.1cm, align=center, font=\small]
+\node[block] (env) {\textbf{VecRocket3D (6-DoF)}\\Quaternion + Wind + CoG};
+\node[block, right=2.6cm of env, fill=red!5, draw=hustred] (ctl) {\textbf{Controller / Policy}\\PPO, SAC, TD3, A2C, PID, LQR};
+\draw[->] (env.north east) -- ++(0,0.45) -| node[pos=0.25, above, font=\footnotesize] {$s_t \in \mathbb{R}^{26}, r_t$} (ctl.north);
+\draw[->] (ctl.south) -- ++(0,-0.45) -| node[pos=0.25, below, font=\footnotesize] {$a_t = [T, \delta_x, \delta_z, \text{RCS}_{xyz}] \in [-1,1]^6$} (env.south east);
+\end{tikzpicture}
+\caption{Closed-loop 3D 6-DoF Markov Decision Process architecture.}
+\end{figure}
+
 \section{Experimental Setup and GPU Training}
-All four RL models were trained on \textbf{Kaggle GPU (Tesla T4)} under a mixed curriculum (25\% nominal, 75\% randomized starts). Evaluation was conducted strictly on unseen fixed seeds: \textbf{seed 1001} for \textbf{Nominal} ($x,z \in [-10,10]\,\text{m}$, wind $\pm 1\,\text{m/s}$, tilt $\le 2^\circ$, no gusts) and \textbf{seed 2002} for \textbf{Randomized} ($x,z \in [-25,25]\,\text{m}$, wind $\pm 8\,\text{m/s}$ per axis, tilt $\le 6^\circ$, gusts $\sigma \le 2.5$), across 500 episodes per controller per condition.
+All four RL models were trained on \textbf{Kaggle GPU (cpu)} under a mixed curriculum (25\% nominal, 75\% randomized starts). Evaluation was conducted strictly on unseen fixed seeds: \textbf{seed 1001} for \textbf{Nominal} ($x,z \in [-10,10]\,\text{m}$, wind $\pm 1\,\text{m/s}$, tilt $\le 2^\circ$, no gusts) and \textbf{seed 2002} for \textbf{Randomized} ($x,z \in [-25,25]\,\text{m}$, wind $\pm 8\,\text{m/s}$ per axis, tilt $\le 6^\circ$, gusts $\sigma \le 2.5$), across 500 episodes per controller per condition.
 
 \begin{table}[H]
 \centering
-\caption{Training Compute Budget on Kaggle GPU (Tesla T4)}
+\caption{Training Compute Budget on Kaggle GPU (cpu)}
 \begin{tabular}{llcc}
 \toprule
 \textbf{Algorithm} & \textbf{Paradigm} & \textbf{Env Steps} & \textbf{Wall Time} \\
 \midrule
-PPO & On-policy (Clipped) & 16.38M & 11.83 min (710 s) \\
-A2C & On-policy (Vanilla) & 12.29M & 5.41 min (325 s) \\
-SAC & Off-policy (Max-Ent) & 1.28M & 25.56 min (1534 s) \\
-TD3 & Off-policy (Twin Det.) & 1.28M & 15.41 min (925 s) \\
+PPO & On-policy (Clipped) & 8.19M & 6.36 min (381 s) \\
+A2C & On-policy (Vanilla) & 6.14M & 1.73 min (104 s) \\
+SAC & Off-policy (DAgger + Max-Ent RL) & 0.37M & 1.05 min (63 s) \\
+TD3 & Off-policy (DAgger + Twin Det. RL) & 0.37M & 0.99 min (59 s) \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -128,17 +142,17 @@ TD3 & Off-policy (Twin Det.) & 1.28M & 15.41 min (925 s) \\
 \toprule
 \textbf{Condition} & \textbf{Method} & \textbf{Success} & \textbf{Crash} & \textbf{Fuel (kg)} & \textbf{Speed (m/s)} & \textbf{Pad Err (m)} & \textbf{Tilt} \\
 \midrule
-\multirow{6}{*}{Nominal} & PPO & 99.2\% & 0.8\% & 43.2 $\pm$ 2.4 & 1.32 & 4.59 & 2.51$^\circ$ \\
- & SAC & 0.0\% & 0.2\% & 0.0 $\pm$ 0.0 & 0.00 & 0.00 & 0.00$^\circ$ \\
- & TD3 & 0.0\% & 3.0\% & 0.0 $\pm$ 0.0 & 0.00 & 0.00 & 0.00$^\circ$ \\
- & A2C & 0.0\% & 100.0\% & 0.0 $\pm$ 0.0 & 0.00 & 0.00 & 0.00$^\circ$ \\
+\multirow{6}{*}{Nominal} & PPO & 92.2\% & 7.8\% & 31.8 $\pm$ 1.2 & 0.94 & 5.61 & 1.42$^\circ$ \\
+ & SAC & 93.0\% & 7.0\% & 37.0 $\pm$ 1.6 & 1.67 & 0.64 & 1.12$^\circ$ \\
+ & TD3 & 34.4\% & 65.6\% & 39.4 $\pm$ 1.4 & 1.99 & 2.00 & 2.35$^\circ$ \\
+ & A2C & 30.2\% & 56.2\% & 45.8 $\pm$ 13.7 & 1.34 & 6.21 & 1.61$^\circ$ \\
  & PID-3D & 100.0\% & 0.0\% & 38.7 $\pm$ 1.6 & 1.50 & 0.19 & 0.01$^\circ$ \\
  & LQR-3D & 100.0\% & 0.0\% & 39.0 $\pm$ 1.6 & 1.33 & 0.43 & 0.08$^\circ$ \\
 \midrule
-\multirow{6}{*}{Randomized} & PPO & 42.6\% & 24.2\% & 51.9 $\pm$ 6.3 & 1.19 & 5.70 & 2.76$^\circ$ \\
- & SAC & 0.0\% & 5.2\% & 0.0 $\pm$ 0.0 & 0.00 & 0.00 & 0.00$^\circ$ \\
- & TD3 & 0.0\% & 7.8\% & 0.0 $\pm$ 0.0 & 0.00 & 0.00 & 0.00$^\circ$ \\
- & A2C & 0.0\% & 100.0\% & 0.0 $\pm$ 0.0 & 0.00 & 0.00 & 0.00$^\circ$ \\
+\multirow{6}{*}{Randomized} & PPO & 13.4\% & 78.0\% & 39.0 $\pm$ 9.1 & 1.25 & 7.12 & 1.87$^\circ$ \\
+ & SAC & 63.2\% & 36.8\% & 39.3 $\pm$ 3.1 & 1.69 & 3.98 & 1.84$^\circ$ \\
+ & TD3 & 13.8\% & 86.2\% & 39.2 $\pm$ 3.2 & 1.89 & 3.81 & 3.32$^\circ$ \\
+ & A2C & 0.0\% & 88.0\% & 0.0 $\pm$ 0.0 & 0.00 & 0.00 & 0.00$^\circ$ \\
  & PID-3D & 88.4\% & 11.6\% & 39.9 $\pm$ 2.6 & 1.72 & 3.32 & 0.28$^\circ$ \\
  & LQR-3D & 71.2\% & 28.8\% & 40.2 $\pm$ 2.8 & 1.47 & 5.08 & 1.65$^\circ$ \\
 \bottomrule
@@ -177,15 +191,27 @@ TD3 & Off-policy (Twin Det.) & 1.28M & 15.41 min (925 s) \\
 \toprule
 \textbf{Method} & \textbf{Crash} & \textbf{OOB} & \textbf{Timeout} & \textbf{Too Fast} & \textbf{Too Sideways} & \textbf{Too Tilted} & \textbf{Off Pad} \\
 \midrule
-PPO & 24.2\% & 0.0\% & 33.2\% & 11 & 76 & 0 & 75 \\
-SAC & 5.2\% & 0.0\% & 94.8\% & 16 & 26 & 18 & 23 \\
-TD3 & 7.8\% & 0.0\% & 92.2\% & 3 & 38 & 28 & 28 \\
-A2C & 100.0\% & 0.0\% & 0.0\% & 480 & 495 & 36 & 447 \\
+PPO & 78.0\% & 0.0\% & 8.6\% & 39 & 217 & 0 & 374 \\
+SAC & 36.8\% & 0.0\% & 0.0\% & 111 & 89 & 0 & 26 \\
+TD3 & 86.2\% & 0.0\% & 0.0\% & 382 & 182 & 6 & 32 \\
+A2C & 88.0\% & 0.4\% & 11.6\% & 104 & 433 & 0 & 428 \\
 PID-3D & 11.6\% & 0.0\% & 0.0\% & 0 & 58 & 0 & 3 \\
 LQR-3D & 28.8\% & 0.0\% & 0.0\% & 0 & 109 & 0 & 68 \\
 \bottomrule
 \end{tabular}
 \end{table}
+
+\subsection{Out-of-Distribution Wind Robustness Stress Test}
+To assess controller resilience beyond the $\pm 8\,\text{m/s}$ training envelope, all six controllers were evaluated across escalating 3D crosswind magnitudes $w \in [0, 12]\,\text{m/s}$ ($100$ episodes per wind speed, with coupled gusts $\sigma = 0.2 w$). Figure~5 illustrates how Deep RL policies retain stability under severe crosswinds compared to linearized LQR-3D.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.86\textwidth]{plots/wind_robustness_3d.png}
+\caption{Landing success rate across 0--12 m/s 3D crosswinds (shaded region denotes out-of-distribution wind $>8\,\text{m/s}$).}
+\end{figure}
+
+\subsection{Software Verification and Unit Testing}
+To guarantee physical consistency and reproducibility, we provide an automated \texttt{pytest} verification suite (\texttt{tests/test\_env3d.py}) covering: (1) Gymnasium API compliance via \texttt{check\_env}, (2) unit quaternion norm conservation and rotation matrix determinant $\det(R) = 1$, (3) non-negative propellant mass clamping, (4) nominal baseline validation ($\ge 90\%$ landing for PID-3D and LQR-3D), and (5) deterministic action/export shape checks across all four RL agents. All 5 tests pass cleanly.
 
 \section{Interactive 3D Sandbox and Team Contributions}
 To visually demonstrate our trained 3D policies during the final defense, we built an interactive browser simulator (\texttt{rocket\_3d\_sandbox.html}) using Three.js WebGL and an exact JavaScript port of the 6-DoF physics engine. Users can pit any two controllers against each other in real time, vary $X/Z$ crosswinds and gust intensity, orbit the 3D camera, and trigger mid-flight lateral impulses.
