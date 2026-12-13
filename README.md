@@ -40,8 +40,10 @@ rocket_landing_3d/
 ├── push_kaggle.py          # Packages code into a self-contained Kaggle GPU notebook & pushes
 ├── pull_kaggle.py          # Checks Kaggle status & downloads trained artifacts
 ├── build_sandbox.py        # Generates interactive Three.js 3D WebGL comparison sandbox
+├── build_spacex_demo.py    # Generates SpaceX-style 3D Falcon recovery WebGL demo
 ├── build_deliverables.py   # Compiles LaTeX report (PDF), Beamer slides (PDF), and PPTX
 ├── rocket_3d_sandbox.html  # Interactive 3D browser demo (open directly in any browser)
+├── spacex_demo_3d.html     # Epic SpaceX-style 3D mission demo (drone ship, legs, fins, HUD)
 ├── report/main.pdf         # HUST course project LaTeX report
 └── slides/                 # Presentation slides (slides.pdf & Rocket_3D_RL_Group18.pptx)
 ```
