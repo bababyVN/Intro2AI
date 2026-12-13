@@ -79,7 +79,7 @@ def fmt_times_rows(res: dict, curves: dict | None = None) -> str:
 
 
 def build_report_tex(res: dict, out_dir: str, curves: dict | None = None) -> str:
-    gpu_info = res.get("gpu_name", res.get("device", "CPU"))
+    gpu_info = f"Kaggle GPU ({res['gpu_name']})" if res.get("gpu_name") else "PyTorch CPU (Local) / Kaggle GPU Ready"
     n_eps = res["randomized"]["PPO"]["n_episodes"]
     team_rows = "\n".join([f"{n} & {sid} & " + role.replace("&", r"\&") + r" \\" for n, sid, role in TEAM])
 
@@ -131,7 +131,7 @@ Nguyễn Tuấn Sơn & 202416748 \\
 \end{{tabular}}
 
 \vfill
-{{\large Compute Platform: Kaggle GPU ({gpu_info})}}\\[0.2cm]
+{{\large Compute Platform: {gpu_info}}}\\[0.2cm]
 {{\large Hanoi, December 2026}}
 \end{{titlepage}}
 
@@ -181,10 +181,10 @@ where $R(q) \in SO(3)$ is computed from a canonicalized unit quaternion $q = (q_
 \begin{{enumerate}}
     \item \textbf{{PID-3D (Classical Baseline):}} A dual-loop controller that tracks a height-dependent vertical descent curve $v_t(h)$ via throttle and maps 3D lateral position/velocity error to a desired world thrust axis $\hat{{\mathbf{{u}}}}_{{\text{{des}}}}$, computing body torque via $\mathbf{{e}}_b = R^T(\hat{{\mathbf{{u}}}} \times \hat{{\mathbf{{u}}}}_{{\text{{des}}}})$ with online $m(t), z_{{\text{{cg}}}}(t), I(t)$ updates. Gains were tuned via random search on seed 77.
     \item \textbf{{LQR-3D (Optimal Control Baseline):}} Gain-scheduled discrete-time LQR solving the algebraic Riccati equation across 11 fuel-mass grid points for decoupled $X/Z$ lateral channels and vertical tracking around upright hover.
-    \item \textbf{{A2C (On-Policy Baseline):}} Synchronous Advantage Actor-Critic with GAE ($\lambda=0.95, \gamma=0.99$) and 256$\times$256 $\tanh$ MLPs, performing unclipped policy gradient updates.
-    \item \textbf{{PPO (On-Policy Clipped Actor-Critic):}} Proximal Policy Optimization with $\epsilon = 0.2$ surrogate clipping, 10 epochs per rollout batch ($128 \times 128 = 16,384$ steps), and running observation normalization.
-    \item \textbf{{TD3 (Off-Policy Deterministic RL):}} Twin Delayed DDPG using 128$\times$128 ReLU networks, two Q-critics, target policy smoothing, delayed actor updates, and a 500k-transition replay buffer seeded with a 25.6k-step noisy PID warmup.
-    \item \textbf{{SAC (Off-Policy Maximum-Entropy RL):}} Soft Actor-Critic with 128$\times$128 ReLU networks, squashed Gaussian policy, twin Q-networks, automatic entropy temperature $\alpha$ tuning, and demonstration-seeded warmup.
+    \item \textbf{{A2C (On-Policy Baseline):}} Synchronous Advantage Actor-Critic with GAE ($\lambda=0.95, \gamma=0.99$) and 128$\times$128 $\tanh$ MLPs, performing unclipped policy gradient updates.
+    \item \textbf{{PPO (On-Policy Clipped Actor-Critic):}} Proximal Policy Optimization with $\epsilon = 0.2$ surrogate clipping, 10 epochs per rollout batch ($128 \times 128 = 16,384$ steps), 128$\times$128 $\tanh$ MLPs, and running observation normalization.
+    \item \textbf{{TD3 (Off-Policy Deterministic RL):}} Twin Delayed DDPG using 128$\times$128 ReLU networks, two Q-critics, target policy smoothing, delayed actor updates, and a replay buffer seeded with a 70k-step DAgger + Critic prefit warmup.
+    \item \textbf{{SAC (Off-Policy Maximum-Entropy RL):}} Soft Actor-Critic with 128$\times$128 ReLU networks, squashed Gaussian policy, twin Q-networks, automatic entropy temperature $\alpha$ tuning, and 70k-step DAgger + Critic prefit warmup.
 \end{{enumerate}}
 
 \begin{{figure}}[H]
@@ -200,11 +200,11 @@ where $R(q) \in SO(3)$ is computed from a canonicalized unit quaternion $q = (q_
 \end{{figure}}
 
 \section{{Experimental Setup and GPU Training}}
-All four RL models were trained on \textbf{{Kaggle GPU ({gpu_info})}} under a mixed curriculum (25\% nominal, 75\% randomized starts). Evaluation was conducted strictly on unseen fixed seeds: \textbf{{seed 1001}} for \textbf{{Nominal}} ($x,z \in [-10,10]\,\text{{m}}$, wind $\pm 1\,\text{{m/s}}$, tilt $\le 2^\circ$, no gusts) and \textbf{{seed 2002}} for \textbf{{Randomized}} ($x,z \in [-25,25]\,\text{{m}}$, wind $\pm 8\,\text{{m/s}}$ per axis, tilt $\le 6^\circ$, gusts $\sigma \le 2.5$), across {n_eps} episodes per controller per condition.
+All four RL models were trained under \textbf{{{gpu_info}}} with a mixed curriculum (25\% nominal, 75\% randomized starts). Evaluation was conducted strictly on unseen fixed seeds: \textbf{{seed 1001}} for \textbf{{Nominal}} ($x,z \in [-10,10]\,\text{{m}}$, wind $\pm 1\,\text{{m/s}}$, tilt $\le 2^\circ$, no gusts) and \textbf{{seed 2002}} for \textbf{{Randomized}} ($x,z \in [-25,25]\,\text{{m}}$, wind $\pm 8\,\text{{m/s}}$ per axis, tilt $\le 6^\circ$, gusts $\sigma \le 2.5$), across {n_eps} episodes per controller per condition.
 
 \begin{{table}}[H]
 \centering
-\caption{{Training Compute Budget on Kaggle GPU ({gpu_info})}}
+\caption{{Training Compute Budget ({gpu_info})}}
 \begin{{tabular}}{{llcc}}
 \toprule
 \textbf{{Algorithm}} & \textbf{{Paradigm}} & \textbf{{Env Steps}} & \textbf{{Wall Time}} \\
@@ -267,7 +267,7 @@ All four RL models were trained on \textbf{{Kaggle GPU ({gpu_info})}} under a mi
 \end{{table}}
 
 \subsection{{Out-of-Distribution Wind Robustness Stress Test}}
-To assess controller resilience beyond the $\pm 8\,\text{{m/s}}$ training envelope, all six controllers were evaluated across escalating 3D crosswind magnitudes $w \in [0, 12]\,\text{{m/s}}$ ($100$ episodes per wind speed, with coupled gusts $\sigma = 0.2 w$). Figure~5 illustrates how Deep RL policies retain stability under severe crosswinds compared to linearized LQR-3D.
+To assess controller resilience beyond the $\pm 8\,\text{{m/s}}$ training envelope, all six controllers were evaluated across escalating 3D crosswind magnitudes $w \in [0, 12]\,\text{{m/s}}$ ($100$ episodes per wind speed, with coupled gusts $\sigma = 0.2 w$). Figure~6 illustrates how Deep RL policies retain stability under severe crosswinds compared to classical controllers.
 
 \begin{{figure}}[H]
 \centering
@@ -279,7 +279,7 @@ To assess controller resilience beyond the $\pm 8\,\text{{m/s}}$ training envelo
 To guarantee physical consistency and reproducibility, we provide an automated \texttt{{pytest}} verification suite (\texttt{{tests/test\_env3d.py}}) covering: (1) Gymnasium API compliance via \texttt{{check\_env}}, (2) unit quaternion norm conservation and rotation matrix determinant $\det(R) = 1$, (3) non-negative propellant mass clamping, (4) nominal baseline validation ($\ge 90\%$ landing for PID-3D and LQR-3D), and (5) deterministic action/export shape checks across all four RL agents. All 5 tests pass cleanly.
 
 \section{{Interactive 3D Sandbox and Team Contributions}}
-To visually demonstrate our trained 3D policies during the final defense, we built an interactive browser simulator (\texttt{{rocket\_3d\_sandbox.html}}) using Three.js WebGL and an exact JavaScript port of the 6-DoF physics engine. Users can pit any two controllers against each other in real time, vary $X/Z$ crosswinds and gust intensity, orbit the 3D camera, and trigger mid-flight lateral impulses.
+To visually demonstrate our trained 3D policies during the final defense, we built two interactive Three.js WebGL browser simulators (\texttt{{rocket\_3d\_sandbox.html}} for side-by-side comparison and \texttt{{spacex\_demo\_3d.html}} featuring an ocean drone ship, articulated grid fins, deployable landing legs, and SpaceX-style telemetry HUD) powered by an exact JavaScript port of the 6-DoF physics engine. Users can pit any two controllers against each other in real time, vary $X/Z$ crosswinds and gust intensity, orbit the 3D camera, and trigger mid-flight lateral impulses.
 
 \begin{{table}}[H]
 \centering
@@ -310,7 +310,7 @@ Moving from 2D to a full 3D 6-DoF physics environment exposes the limits of fixe
 
 
 def build_slides_tex(res: dict) -> str:
-    gpu_info = res.get("gpu_name", res.get("device", "CPU"))
+    gpu_info = f"Kaggle GPU ({res['gpu_name']})" if res.get("gpu_name") else "PyTorch CPU + Kaggle GPU"
     n_eps = res["randomized"]["PPO"]["n_episodes"]
     order = ["PPO", "SAC", "TD3", "A2C", "PID-3D", "LQR-3D"]
     rows = []
@@ -357,7 +357,7 @@ def build_slides_tex(res: dict) -> str:
     \item Problem Statement: Why 3D 6-DoF Vertical Landing?
     \item 3D Physics Simulator \& MDP Formulation (26-D State, 6-D Action)
     \item Six Controllers Compared: Classic Control vs. Deep RL
-    \item Experimental Setup on Kaggle GPU ({gpu_info})
+    \item Experimental Setup ({gpu_info})
     \item Quantitative Results, Trajectories \& Failure Analysis
     \item Interactive 3D WebGL Sandbox Demo \& Takeaways
 \end{{enumerate}}

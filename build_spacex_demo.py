@@ -770,7 +770,7 @@ for (const c of CTL_LIST) {
   sel1.add(new Option(c.label, c.id));
   sel2.add(new Option(c.label, c.id));
 }
-sel1.value = "SAC";
+sel1.value = "PPO";
 sel2.value = "PID-3D";
 
 function entryGuidance(sim) {
