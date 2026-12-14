@@ -639,6 +639,7 @@ class ResidualPPOAgent(OnPolicyAgent):
         hidden: tuple[int, ...] = (128, 128),
         lr: float = 1.2e-4,
         use_cbf: bool = True,
+        use_aero_features: bool = True,
         thr_scale: float = 0.55,
         lat_scale: float = 3.0,
         n_envs: int = 128,
@@ -661,6 +662,7 @@ class ResidualPPOAgent(OnPolicyAgent):
         self.cfg = cfg or Rocket3DConfig()
         self.pid_params = dict(DEFAULT_PID_PARAMS if pid_params is None else pid_params)
         self.use_cbf = use_cbf
+        self.use_aero_features = use_aero_features
         self.thr_scale = float(thr_scale)
         self.lat_scale = float(lat_scale)
         self.integ = np.zeros(n_envs, dtype=np.float64)
@@ -681,7 +683,11 @@ class ResidualPPOAgent(OnPolicyAgent):
                 self.integ[mask] = 0.0
 
     def extract_features(self, obs: np.ndarray) -> np.ndarray:
-        return compute_physics_features(obs, self.cfg)
+        feat = compute_physics_features(obs, self.cfg)
+        if not self.use_aero_features:
+            feat = feat.copy()
+            feat[:, 26:] = 0.0
+        return feat
 
     def combine_action(self, obs: np.ndarray, raw_delta: np.ndarray) -> np.ndarray:
         """Map 3-D RL guidance residual [d_thr, d_ax, d_az] + PID guidance + CBF -> 6-D actuators."""
@@ -719,11 +725,11 @@ class ResidualPPOAgent(OnPolicyAgent):
         thr_cmd = T_cmd / c.max_thrust + self.thr_scale * d[:, 0]
 
         if self.use_cbf:
-            v_safe = -np.maximum(1.45, np.sqrt(2.0 * 4.2 * np.maximum(h - 0.6, 0.0)))
-            viol = (h < 35.0) & (vy < v_safe)
+            v_safe = -np.maximum(0.95, np.sqrt(2.0 * 2.2 * np.maximum(h - 1.2, 0.0)))
+            viol = (h < 30.0) & (vy < v_safe)
             if np.any(viol):
-                T_req = mass * (c.g + 4.5 * (v_safe - vy)) / np.maximum(u_cur[:, 1], 0.65)
-                thr_min = np.clip(T_req / c.max_thrust, p["off_thr"] + 0.05, 1.0)
+                T_req = mass * (c.g + 6.0 * (v_safe - vy)) / np.maximum(u_cur[:, 1], 0.65)
+                thr_min = np.clip(T_req / c.max_thrust, c.min_throttle, 1.0)
                 thr_cmd = np.where(viol, np.maximum(thr_cmd, thr_min), thr_cmd)
 
         on = thr_cmd > p["off_thr"]

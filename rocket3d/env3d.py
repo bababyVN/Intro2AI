@@ -80,12 +80,18 @@ class VecRocket3D:
         mode: str = "mixed",
         nominal_prob: float = 0.25,
         seed: int = 0,
+        actuator_delay_steps: int = 0,
+        mass_scale_range: tuple[float, float] = (1.0, 1.0),
+        thrust_scale_range: tuple[float, float] = (1.0, 1.0),
     ):
         self.n_envs = n_envs
         self.cfg = cfg or Rocket3DConfig()
         self.mode = mode  # "nominal", "randomized", or "mixed"
         self.nominal_prob = nominal_prob
         self.rng = np.random.default_rng(seed)
+        self.actuator_delay_steps = int(max(0, actuator_delay_steps))
+        self.mass_scale_range = mass_scale_range
+        self.thrust_scale_range = thrust_scale_range
 
         self.hh = self.cfg.height / 2.0
         self.gm = np.deg2rad(self.cfg.gimbal_max_deg)
@@ -97,6 +103,9 @@ class VecRocket3D:
         self.omega = np.zeros((n_envs, 3), dtype=np.float64)
         self.fuel = np.zeros(n_envs, dtype=np.float64)
         self.fuel_used = np.zeros(n_envs, dtype=np.float64)
+        self.dry_mass_eff = np.full(n_envs, self.cfg.dry_mass, dtype=np.float64)
+        self.max_thrust_eff = np.full(n_envs, self.cfg.max_thrust, dtype=np.float64)
+        self.act_queue = np.zeros((n_envs, self.actuator_delay_steps + 1, 6), dtype=np.float64)
         self.wind = np.zeros((n_envs, 2), dtype=np.float64)  # (wx, wz)
         self.gust = np.zeros((n_envs, 2), dtype=np.float64)
         self.gust_sigma = np.zeros(n_envs, dtype=np.float64)
@@ -112,26 +121,28 @@ class VecRocket3D:
 
         self.reset()
 
-    def _zcg(self, fuel: np.ndarray) -> np.ndarray:
-        return fuel * self.cfg.tank_center / (self.cfg.dry_mass + fuel)
+    def _zcg(self, fuel: np.ndarray, idx: np.ndarray | None = None) -> np.ndarray:
+        dm = self.dry_mass_eff if idx is None else self.dry_mass_eff[idx]
+        return fuel * self.cfg.tank_center / (dm + fuel)
 
     def _inertia(self, fuel: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         c = self.cfg
+        dm = self.dry_mass_eff
         z = self._zcg(fuel)
         i_lat = (
-            c.dry_mass * c.height ** 2 / 12.0
-            + c.dry_mass * z ** 2
+            dm * c.height ** 2 / 12.0
+            + dm * z ** 2
             + fuel * c.tank_len ** 2 / 12.0
             + fuel * (c.tank_center - z) ** 2
         )
-        i_roll = 0.5 * (c.dry_mass + fuel) * c.body_radius ** 2
+        i_roll = 0.5 * (dm + fuel) * c.body_radius ** 2
         return i_lat, i_roll
 
     def _leg_and_nose_y(self, R: np.ndarray, idx: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
         """Return leg heights (K, 4) and nose height (K,) in world Y."""
         fuel = self.fuel if idx is None else self.fuel[idx]
         pos_y = self.pos[:, 1] if idx is None else self.pos[idx, 1]
-        z = self._zcg(fuel)
+        z = self._zcg(fuel, idx)
         y_geo = pos_y - R[:, 1, 1] * z
         L = self.cfg.leg_span
         hh = self.hh
@@ -207,6 +218,17 @@ class VecRocket3D:
         self.gust[idx] = 0.0
         self.gust_sigma[idx] = sample_field("gust_sigma")
         self.prev_act[idx] = 0.0
+        self.act_queue[idx] = 0.0
+        if self.mass_scale_range != (1.0, 1.0):
+            ms = self.rng.uniform(self.mass_scale_range[0], self.mass_scale_range[1], size=k)
+            self.dry_mass_eff[idx] = self.cfg.dry_mass * np.where(is_nom, 1.0, ms)
+        else:
+            self.dry_mass_eff[idx] = self.cfg.dry_mass
+        if self.thrust_scale_range != (1.0, 1.0):
+            ts = self.rng.uniform(self.thrust_scale_range[0], self.thrust_scale_range[1], size=k)
+            self.max_thrust_eff[idx] = self.cfg.max_thrust * np.where(is_nom, 1.0, ts)
+        else:
+            self.max_thrust_eff[idx] = self.cfg.max_thrust
         self.t[idx] = 0
         self.settle[idx] = 0
 
@@ -250,7 +272,13 @@ class VecRocket3D:
     def step(self, actions: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray, list[dict]]:
         c = self.cfg
         dt = c.dt
-        act = np.clip(actions.astype(np.float64), -1.0, 1.0)
+        act_cmd = np.clip(actions.astype(np.float64), -1.0, 1.0)
+        if self.actuator_delay_steps > 0:
+            act = self.act_queue[:, 0, :].copy()
+            self.act_queue[:, :-1, :] = self.act_queue[:, 1:, :]
+            self.act_queue[:, -1, :] = act_cmd
+        else:
+            act = act_cmd
         frozen = self.settle > 0
         active = ~frozen
 
@@ -267,9 +295,9 @@ class VecRocket3D:
         rcs_z = act[:, 4] * has_fuel
         rcs_r = act[:, 5] * has_fuel
 
-        mass = c.dry_mass + self.fuel
+        mass = self.dry_mass_eff + self.fuel
         zcg_old = self._zcg(self.fuel)
-        T = thr * c.max_thrust
+        T = thr * self.max_thrust_eff
         Frx = rcs_x * c.rcs_force
         Frz = rcs_z * c.rcs_force
         Frr = rcs_r * c.rcs_force

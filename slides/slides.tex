@@ -98,7 +98,7 @@
 \toprule
 \textbf{Method} & \textbf{Nominal Succ.} & \textbf{Rand. Succ.} & \textbf{Rand. Fuel} & \textbf{Rand. Speed} & \textbf{Pad Err} \\
 \midrule
-\textbf{Res-PPO} & 100.0\% & 89.8\% & 39.3 kg & 1.65 & 3.91 m \\
+\textbf{Res-PPO} & 100.0\% & 90.4\% & 41.0 kg & 1.25 & 3.67 m \\
 PPO & 92.2\% & 13.4\% & 39.0 kg & 1.25 & 7.12 m \\
 SAC & 93.0\% & 63.2\% & 39.3 kg & 1.69 & 3.98 m \\
 TD3 & 34.4\% & 13.8\% & 39.2 kg & 1.89 & 3.81 m \\
@@ -129,13 +129,18 @@ LQR-3D & 100.0\% & 71.2\% & 40.2 kg & 1.47 & 5.08 m \\
 \includegraphics[width=0.84\textwidth]{plots/wind_robustness_3d.png}
 \end{frame}
 
-\begin{frame}{10. Conclusion \& Interactive SpaceX 3D Demo}
+\begin{frame}{10. Ablation Study \& Sim-to-Real Stress Test (50\,ms Delay + $\pm 20\%$ Mass)}
+\centering
+\includegraphics[width=0.92\textwidth]{plots/ablation_sim2real_3d.png}
+\end{frame}
+
+\begin{frame}{11. Conclusion \& 100\%-Scale Starship AI Lab}
 \begin{itemize}
-    \item Upgraded full pipeline from 2D planar to \textbf{3D 6-DoF quaternion dynamics} and exposed why vanilla DRL lags classical PID/LQR under gusts.
-    \item Proposed \textbf{Res-PPO} (Physics-Informed Guidance Residual + OU Exploration + CBF) beats every baseline: \textbf{100\% Nominal}, \textbf{89.8\% Randomized}, \textbf{52.0\% at 8 m/s wind}.
-    \item Built \texttt{spacex\_demo\_3d.html} (Full Launch $\to$ Sat Deploy $\to$ Landing) \& \texttt{rocket\_3d\_sandbox.html} in Three.js WebGL.
+    \item Upgraded full pipeline to \textbf{3D 6-DoF quaternion dynamics} and diagnosed why vanilla DRL fails gusts while fixed-gain PID/LQR stall under actuator lag.
+    \item Proposed \textbf{Res-PPO} (34-D Aero + OU Exploration + CBF + DR) ranks \#1 across all regimes: \textbf{100.0\%} Nominal, \textbf{90.4\%} Randomized, and \textbf{69.6\%} Sim-to-Real (+29.4\,pts over PID/LQR at 40.2\%).
+    \item Built \texttt{starship\_demo\_3d.html} (121\,m scale, 279\,km apogee, 920\,km flight, Neural X-Ray, CBF Phase Portrait, AI Duels, and 20x Storm/Sim-to-Real Batch).
 \end{itemize}
-\vspace{0.4cm}
+\vspace{0.35cm}
 \centering\Large\bfseries\color{hustred} Thank you! Questions?
 \end{frame}
 

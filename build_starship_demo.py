@@ -134,8 +134,8 @@ input[type=range]{width:100%;accent-color:var(--cyan);margin:0}
   <div class="brand">
     <div class="dot" id="live-dot"></div>
     <div>
-      <h1>SPACEX STARSHIP · 100% REAL SCALE + INTRO2AI LAB</h1>
-      <span>121m Starship · 279 km Apogee · 920 km Downrange · Live Neural X-Ray, CBF Shield &amp; AI Duel</span>
+      <h1>GROUP 18 HUST · SPACEX STARSHIP AI LAB</h1>
+      <span>100% Scale (121m × 9m · 279 km Orbit · 920 km) · Res-PPO vs PID / LQR / PPO</span>
     </div>
     <span class="phase-pill" id="phase-pill">ON ORBITAL LAUNCH MOUNT A</span>
     <span class="scale-badge" id="met-clock">T-00:03</span>
@@ -144,7 +144,8 @@ input[type=range]{width:100%;accent-color:var(--cyan);margin:0}
   <div class="top-controls">
     <select id="sel-track" title="Mission & AI Duel Mode">
       <option value="auto">Mode: Full 920 km Launch (Auto Cam)</option>
-      <option value="duel_catch">AI Duel: Mechazilla Catch (Storm!)</option>
+      <option value="duel_catch">AI Duel: Mechazilla Catch (Storm)</option>
+      <option value="duel_sim2real">AI Duel: Sim-to-Real (50ms Lag + +22% Mass)</option>
       <option value="duel_flip">AI Duel: Starship Belly-Flop Flip</option>
       <option value="split">Split: Booster Catch | Ship 920 km</option>
       <option value="ship">Track: Starship S31 (920 km)</option>
@@ -158,16 +159,15 @@ input[type=range]{width:100%;accent-color:var(--cyan);margin:0}
       <option value="orbit">Cam: Free Mouse Orbit</option>
     </select>
     <select id="sel-warp" title="Simulation Time Warp">
-      <option value="auto">Warp: Auto Cinematic</option>
-      <option value="1">Warp: 1x Real-Time</option>
-      <option value="5">Warp: 5x</option>
-      <option value="15">Warp: 15x</option>
-      <option value="40">Warp: 40x</option>
+      <option value="auto">Warp: Auto</option>
+      <option value="1">1x</option>
+      <option value="5">5x</option>
+      <option value="15">15x</option>
+      <option value="40">40x</option>
     </select>
-    <button id="b-vec" class="active" title="Show 3D Thrust / Wind Drag / RL Correction Vectors">3D Vectors: ON</button>
-    <button id="b-xray" class="active" title="Toggle Live Neural Network & CBF X-Ray">AI X-Ray: ON</button>
+    <button id="b-vec" class="active" title="Show 3D Thrust / Wind Drag / RL Correction Vectors">Vectors: ON</button>
+    <button id="b-xray" title="Toggle Live Neural Network & CBF X-Ray">AI X-Ray: OFF</button>
     <button id="b-audio" title="Synthesized 33-Raptor audio">Audio: OFF</button>
-    <a href="spacex_demo_3d.html" style="text-decoration:none"><button type="button" title="Switch to F9 Sandbox Demo">F9 Demo</button></a>
   </div>
 </div>
 
@@ -182,7 +182,7 @@ input[type=range]{width:100%;accent-color:var(--cyan);margin:0}
 
 <div class="banner" id="banner"></div>
 
-<div class="xray-dock" id="xray-dock">
+<div class="xray-dock hidden" id="xray-dock">
   <div class="xray-hdr">
     <span>AI Neural X-Ray &amp; CBF</span>
     <span class="cbf-pill" id="cbf-pill">CBF: STANDBY</span>
@@ -190,9 +190,10 @@ input[type=range]{width:100%;accent-color:var(--cyan);margin:0}
   <canvas id="cv-phase" width="248" height="114" title="Phase Portrait: Altitude vs Vertical Sink Speed"></canvas>
   <canvas id="cv-xray" width="248" height="106" title="Live MLP Neurons + PID vs Res-PPO Residual"></canvas>
   <div style="display:flex;gap:5px;align-items:center">
-    <button id="b-batch" class="primary" style="flex:1;padding:5px 8px" title="Run 20 real physics storm landings comparing Ctl A vs Ctl B">Run 20x Storm Batch</button>
+    <button id="b-batch" class="primary" style="flex:1;padding:5px 8px" title="Run 20 real physics landings comparing Ctl A vs Ctl B">Run 20x Batch</button>
+    <button id="b-batch-s2r" title="Enable 50ms actuator delay + +-20% mass dispersion in batch">Sim2Real: OFF</button>
   </div>
-  <div class="batch-summary" id="batch-summary">Click <b>Run 20x Storm Batch</b> to benchmark Ctl A vs Ctl B live on 20 storm seeds in 0.2s.</div>
+  <div class="batch-summary" id="batch-summary">Click <b>Run 20x Batch</b> to benchmark Ctl A vs Ctl B live on 20 storm seeds in 0.2s.</div>
   <canvas id="cv-batch" width="248" height="92" style="display:none" title="20-Episode Touchdown Scatter (Pad Error vs Speed)"></canvas>
 </div>
 
@@ -377,10 +378,10 @@ function makeRL(spec) {
         const pidThr = Tcmd / C.max_thrust, rlThr = spec.thr_scale * d0;
         const thrPreCbf = pidThr + rlThr;
         let thrCmd = thrPreCbf, cbfActive = false;
-        const vs = -Math.max(1.45, Math.sqrt(2*4.2*Math.max(hgt - 0.6, 0)));
+        const vs = -Math.max(0.95, Math.sqrt(2*2.2*Math.max(hgt - 1.2, 0)));
         if (spec.use_cbf) {
-          if (hgt < 35 && vy < vs) {
-            const tr = CLIP(mass*(C.g + 4.5*(vs - vy))/(Math.max(u[1], 0.65)*C.max_thrust), p.off_thr + 0.05, 1);
+          if (hgt < 30 && vy < vs) {
+            const tr = CLIP(mass*(C.g + 6.0*(vs - vy))/(Math.max(u[1], 0.65)*C.max_thrust), C.min_throttle, 1);
             if (tr > thrCmd + 1e-4) cbfActive = true;
             thrCmd = Math.max(thrCmd, tr);
           }
@@ -445,7 +446,7 @@ class PID3D {
     const a1 = on ? Math.asin(sx)/GM : 0, a2 = on ? Math.asin(sz)/GM : 0;
     const txr = tx - (on ? -le*T*Math.sin(a2*GM) : 0), tzr = tz - (on ? le*T*Math.sin(a1*GM) : 0);
     const wx0=obs[24]*8, wz0=obs[25]*8, vrx=vx-wx0, vrz=vz-wz0, vmag=Math.hypot(vrx,vy,vrz);
-    this.diag = { kind: "pid3d", neurons: [], pidThr: thrCmd, rlThr: 0, cbfActive: false, thrDeltaCbf: 0, pidAx: ax, pidAz: az, rlAx: 0, rlAz: 0, dragX: -C.drag_k*vmag*vrx/500, dragZ: -C.drag_k*vmag*vrz/500, hgt: h, vy, vSafe: -Math.max(1.45, Math.sqrt(2*4.2*Math.max(h-0.6,0))), thr: on?thr:0, ud };
+    this.diag = { kind: "pid3d", neurons: [], pidThr: thrCmd, rlThr: 0, cbfActive: false, thrDeltaCbf: 0, pidAx: ax, pidAz: az, rlAx: 0, rlAz: 0, dragX: -C.drag_k*vmag*vrx/500, dragZ: -C.drag_k*vmag*vrz/500, hgt: h, vy, vSafe: -Math.max(0.95, Math.sqrt(2*2.2*Math.max(h-1.2,0))), thr: on?thr:0, ud };
     return [F32(a0), F32(a1), F32(a2), F32(CLIP(-tzr/(lr*C.rcs_force),-1,1)), F32(CLIP(txr/(lr*C.rcs_force),-1,1)), F32(CLIP(ty/(C.rcs_roll_arm*C.rcs_force),-1,1))];
   }
 }
@@ -477,7 +478,7 @@ class LQR3D {
     const a1 = on ? Math.asin(sx)/GM : 0, a2 = on ? Math.asin(sz)/GM : 0;
     const txr = tb0 - (on ? -le*T*Math.sin(a2*GM) : 0), tzr = tb2 - (on ? le*T*Math.sin(a1*GM) : 0);
     const wx0=obs[24]*8, wz0=obs[25]*8, vrx=vx-wx0, vrz=vz-wz0, vmag=Math.hypot(vrx,vy,vrz);
-    this.diag = { kind: "lqr3d", neurons: [], pidThr: thrCmd, rlThr: 0, cbfActive: false, thrDeltaCbf: 0, pidAx: txw*0.02, pidAz: tzw*0.02, rlAx: 0, rlAz: 0, dragX: -C.drag_k*vmag*vrx/500, dragZ: -C.drag_k*vmag*vrz/500, hgt: h, vy, vSafe: -Math.max(1.45, Math.sqrt(2*4.2*Math.max(h-0.6,0))), thr: on?thr:0, ud: [0,1,0] };
+    this.diag = { kind: "lqr3d", neurons: [], pidThr: thrCmd, rlThr: 0, cbfActive: false, thrDeltaCbf: 0, pidAx: txw*0.02, pidAz: tzw*0.02, rlAx: 0, rlAz: 0, dragX: -C.drag_k*vmag*vrx/500, dragZ: -C.drag_k*vmag*vrz/500, hgt: h, vy, vSafe: -Math.max(0.95, Math.sqrt(2*2.2*Math.max(h-1.2,0))), thr: on?thr:0, ud: [0,1,0] };
     return [F32(a0), F32(a1), F32(a2), F32(CLIP(-tzr/(lr*C.rcs_force),-1,1)), F32(CLIP(txr/(lr*C.rcs_force),-1,1)), F32(CLIP(tb1/(C.rcs_roll_arm*C.rcs_force),-1,1))];
   }
 }
@@ -495,11 +496,15 @@ function buildCtl(id) {
   return makeRL(DATA.rl[id]);
 }
 
-// Micro 6-DoF Sandbox Driver used during final 150 m Terminal Chopstick Catch & Ship Flip-Land!
+// Micro 6-DoF Sandbox Driver used during final 150 m Terminal Chopstick Catch & Ship Flip-Land (with optional Sim-to-Real lag & mass shift!)
 class TerminalRLRunner {
-  constructor(ctlId, wind, gsig) {
+  constructor(ctlId, wind, gsig, opts = {}) {
     this.ctl = buildCtl(ctlId);
     this.wind = [...wind]; this.gsig = gsig; this.gust = [0, 0];
+    this.delaySteps = opts.delaySteps || 0;
+    this.massScale = opts.massScale || 1.0;
+    this.thrustScale = opts.thrustScale || 1.0;
+    this.actQueue = Array.from({ length: this.delaySteps + 1 }, () => [0,0,0,0,0,0]);
     this.fuel = C.fuel_mass;
     this.pos = [0, 140, 0]; this.vel = [0, -14, 0];
     this.quat = [1, 0, 0, 0]; this.omega = [0, 0, 0];
@@ -508,7 +513,13 @@ class TerminalRLRunner {
     this.settle = 0; this.done = false; this.ok = false; this.td = null;
     this.lastDiag = null; this.traceHV = []; this.cbfCount = 0;
   }
-  init(xOff, yRel, zOff, vx, vy, vz, tiltDeg, azRad) {
+  init(xOff, yRel, zOff, vx, vy, vz, tiltDeg, azRad, opts = null) {
+    if (opts) {
+      if (opts.delaySteps !== undefined) this.delaySteps = opts.delaySteps;
+      if (opts.massScale !== undefined) this.massScale = opts.massScale;
+      if (opts.thrustScale !== undefined) this.thrustScale = opts.thrustScale;
+    }
+    this.actQueue = Array.from({ length: this.delaySteps + 1 }, () => [0,0,0,0,0,0]);
     this.pos = [xOff, yRel, zOff];
     this.vel = [vx, vy, vz];
     this.quat = axisAngleQuat([Math.cos(azRad), 0, Math.sin(azRad)], tiltDeg * D2R);
@@ -519,7 +530,8 @@ class TerminalRLRunner {
   }
   obs() {
     const R = quatToMat(this.quat);
-    const yg = this.pos[1] - R[1][1] * (this.fuel * C.tank_center / (C.dry_mass + this.fuel));
+    const dm = C.dry_mass * this.massScale;
+    const yg = this.pos[1] - R[1][1] * (this.fuel * C.tank_center / (dm + this.fuel));
     const L = C.leg_span;
     const legs = [yg+R[1][0]*L-R[1][1]*HH_RL, yg-R[1][0]*L-R[1][1]*HH_RL, yg+R[1][2]*L-R[1][1]*HH_RL, yg-R[1][2]*L-R[1][1]*HH_RL];
     const flags = legs.map(y => y < C.leg_sense_height ? 1 : 0);
@@ -533,7 +545,12 @@ class TerminalRLRunner {
   step(z1, z2) {
     if (this.done) return;
     const dt = C.dt, g = C.g;
-    const a = this.ctl.act(this.obs()).map(v => CLIP(v, -1, 1));
+    const aCmd = this.ctl.act(this.obs()).map(v => CLIP(v, -1, 1));
+    let a = aCmd;
+    if (this.delaySteps > 0) {
+      this.actQueue.push(aCmd);
+      a = this.actQueue.shift();
+    }
     this.lastDiag = this.ctl.diag;
     if (this.lastDiag) {
       if (this.lastDiag.cbfActive) this.cbfCount++;
@@ -545,8 +562,9 @@ class TerminalRLRunner {
     const thr = on ? C.min_throttle + (1 - C.min_throttle)*(a[0] - C.off_threshold)/(1 - C.off_threshold) : 0;
     const gx = a[1]*GM, gz = a[2]*GM;
     const rx = hasFuel ? a[3] : 0, rz = hasFuel ? a[4] : 0, rr = hasFuel ? a[5] : 0;
-    const mass = C.dry_mass + this.fuel, zcgOld = this.fuel*C.tank_center/mass;
-    const T = thr*C.max_thrust, Frx = rx*C.rcs_force, Frz = rz*C.rcs_force, Frr = rr*C.rcs_force;
+    const dm = C.dry_mass * this.massScale;
+    const mass = dm + this.fuel, zcgOld = this.fuel*C.tank_center/mass;
+    const T = thr*C.max_thrust*this.thrustScale, Frx = rx*C.rcs_force, Frz = rz*C.rcs_force, Frr = rr*C.rcs_force;
     const FthB = [T*Math.sin(gx)*Math.cos(gz), T*Math.cos(gx)*Math.cos(gz), T*Math.sin(gz)];
     const Fb = [FthB[0]+Frx, FthB[1], FthB[2]+Frz];
     const R = quatToMat(this.quat);
@@ -560,7 +578,7 @@ class TerminalRLRunner {
     const FaeroB = [R[0][0]*FaeroW[0]+R[1][0]*FaeroW[1]+R[2][0]*FaeroW[2], R[0][1]*FaeroW[0]+R[1][1]*FaeroW[1]+R[2][1]*FaeroW[2], R[0][2]*FaeroW[0]+R[1][2]*FaeroW[1]+R[2][2]*FaeroW[2]];
     const r_eng=-(HH_RL+zcgOld), r_rcs=HH_RL-zcgOld, r_cp=C.z_cp-zcgOld;
     const taux = r_eng*FthB[2] + r_rcs*Frz + r_cp*FaeroB[2], tauy = C.rcs_roll_arm*Frr, tauz = -r_eng*FthB[0] - r_rcs*Frx - r_cp*FaeroB[0];
-    const ilat = C.dry_mass*C.height**2/12 + C.dry_mass*zcgOld**2 + this.fuel*C.tank_len**2/12 + this.fuel*(C.tank_center-zcgOld)**2;
+    const ilat = dm*C.height**2/12 + dm*zcgOld**2 + this.fuel*C.tank_len**2/12 + this.fuel*(C.tank_center-zcgOld)**2;
     const iroll = 0.5*mass*C.body_radius**2;
     const Iw = [ilat*this.omega[0], iroll*this.omega[1], ilat*this.omega[2]];
     const gyro = [this.omega[1]*Iw[2]-this.omega[2]*Iw[1], this.omega[2]*Iw[0]-this.omega[0]*Iw[2], this.omega[0]*Iw[1]-this.omega[1]*Iw[0]];
@@ -574,11 +592,11 @@ class TerminalRLRunner {
       this.quat = quatStep(this.quat, this.omega, dt);
       this.fuel -= dfuel;
     }
-    const dz = this.fuel*C.tank_center/(C.dry_mass+this.fuel) - zcgOld;
+    const dz = this.fuel*C.tank_center/(dm+this.fuel) - zcgOld;
     const Rn = quatToMat(this.quat);
     if (this.settle === 0) { this.pos[0]-=dz*Rn[0][1]; this.pos[1]-=dz*Rn[1][1]; this.pos[2]-=dz*Rn[2][1]; }
     this.prev_act = [thr, a[1], a[2], rx, rz, rr]; this.thr = thr; this.gx = a[1]; this.gz = a[2];
-    const yg = this.pos[1] - Rn[1][1]*(this.fuel*C.tank_center/(C.dry_mass+this.fuel));
+    const yg = this.pos[1] - Rn[1][1]*(this.fuel*C.tank_center/(dm+this.fuel));
     const ymin = yg - Rn[1][1]*HH_RL;
     if (ymin <= 0 && this.settle === 0) {
       const vh = Math.hypot(this.vel[0], this.vel[2]), tilt = Math.acos(CLIP(Rn[1][1], -1, 1)), xerr = Math.hypot(this.pos[0], this.pos[2]);
@@ -1496,7 +1514,7 @@ ctlSel.value = "Res-PPO"; ctlSel2.value = "PPO";
 const S = {
   sim: null, sim2: null, running: false, seed: 2026, rng: gaussSrc(2026),
   wind: [3.5, -2.0], gsig: 0.9,
-  track: "auto", cam: "auto", warp: "auto", showVec: true, showXray: true,
+  track: "auto", cam: "auto", warp: "auto", showVec: true, showXray: false, batchSim2Real: false,
 };
 const panes = [0, 1].map(idx => {
   const div = document.createElement("div"); div.className = "cam-pane";
@@ -1506,20 +1524,31 @@ const panes = [0, 1].map(idx => {
 });
 panes[1].div.style.display = "none";
 
+function setXrayVisible(show) {
+  S.showXray = show;
+  const b = document.getElementById("b-xray");
+  b.textContent = show ? "AI X-Ray: ON" : "AI X-Ray: OFF";
+  b.classList.toggle("active", show);
+  document.getElementById("xray-dock").classList.toggle("hidden", !show);
+}
+
 function applyDuelLayout() {
-  const isDuel = S.track === "duel_catch" || S.track === "duel_flip";
+  const isDuel = S.track.startsWith("duel");
   const isSplit = isDuel || S.track === "split";
   document.getElementById("viewport").classList.toggle("split", isSplit);
   panes[1].div.style.display = isSplit ? "block" : "none";
   panes[0].lbl.style.display = isSplit ? "block" : "none";
   panes[1].lbl.style.display = isSplit ? "block" : "none";
-  ctlSel2.style.display = isDuel ? "inline-block" : "inline-block";
+  ctlSel2.style.display = "inline-block";
   if (S.track === "duel_catch") {
-    panes[0].lbl.textContent = "A: " + ctlSel.value + " (Mechazilla Catch)";
-    panes[1].lbl.textContent = "B: " + ctlSel2.value + " (Same Storm Gusts)";
+    panes[0].lbl.textContent = "A · " + ctlSel.value + " (Mechazilla Catch)";
+    panes[1].lbl.textContent = "B · " + ctlSel2.value + " (Same Storm Gusts)";
+  } else if (S.track === "duel_sim2real") {
+    panes[0].lbl.textContent = "A · " + ctlSel.value + " (50ms Lag + +22% Mass)";
+    panes[1].lbl.textContent = "B · " + ctlSel2.value + " (50ms Lag + +22% Mass)";
   } else if (S.track === "duel_flip") {
-    panes[0].lbl.textContent = "A: " + ctlSel.value + " (Starship Flip)";
-    panes[1].lbl.textContent = "B: " + ctlSel2.value + " (Same Storm Gusts)";
+    panes[0].lbl.textContent = "A · " + ctlSel.value + " (Starship Flip)";
+    panes[1].lbl.textContent = "B · " + ctlSel2.value + " (Same Storm Gusts)";
   } else if (S.track === "split") {
     panes[0].lbl.textContent = "SUPER HEAVY B14 (MECHAZILLA CATCH)";
     panes[1].lbl.textContent = "STARSHIP S31 (ORBIT 279 km → 920 km)";
@@ -1527,14 +1556,18 @@ function applyDuelLayout() {
 }
 
 function setupDuelState(sim, mode) {
-  sim.met = mode === "duel_catch" ? 395.0 : 815.0;
+  sim.met = mode === "duel_flip" ? 815.0 : 395.0;
   sim.phase = "post_sep"; sim.attached = false; sim.hsRingAttached = false;
-  if (mode === "duel_catch") {
+  if (mode === "duel_catch" || mode === "duel_sim2real") {
     sim.b.s = 12.0; sim.b.h = CATCH_PIN_ALT + 155.0; sim.b.z = -3.0;
     sim.b.vs = -1.5; sim.b.vh = -21.0; sim.b.vz = 0.5;
     sim.b.quat = sim.localUpQuat(sim.b.s, 0.04);
     sim.b.phase = "landing_burn"; sim.b.activeEng = 3; sim.b.thr = 0.7; sim.b.fuel = 0.08;
     sim.s.phase = "landed"; sim.s.s = 920000; sim.s.h = SS_H * 0.5;
+    if (mode === "duel_sim2real") {
+      sim.b.rl.delaySteps = 1; sim.b.rl.massScale = 1.22; sim.b.rl.thrustScale = 0.88;
+      sim.b.rl.actQueue = [[0,0,0,0,0,0],[0,0,0,0,0,0]];
+    }
   } else {
     sim.b.phase = "caught"; sim.b.s = 0; sim.b.h = CATCH_PIN_ALT; sim.b.chopstickClose = 1.0;
     sim.s.s = 919940; sim.s.h = 1040; sim.s.z = -2.0;
@@ -1546,9 +1579,12 @@ function setupDuelState(sim, mode) {
 
 function resetMission(jumpTo = null) {
   S.seed = (Math.random() * 2**31) | 0; S.rng = gaussSrc(S.seed);
-  if (S.track === "duel_catch" || S.track === "duel_flip") {
-    // Auto-select storm wind on duel entry if still calm nominal default
+  if (S.track.startsWith("duel")) {
     if (Math.hypot(...S.wind) < 5.0 && jumpTo === "duel_init") { S.wind = [7.2, -3.5]; S.gsig = 1.8; syncSliders(); }
+    setXrayVisible(true);
+    if (S.track === "duel_sim2real") { S.batchSim2Real = true; document.getElementById("b-batch-s2r").textContent = "Sim2Real: ON"; document.getElementById("b-batch-s2r").classList.add("active"); }
+  } else if (jumpTo === null) {
+    setXrayVisible(false);
   }
   S.sim = new StarshipMissionSim(ctlSel.value, S.wind, S.gsig);
   S.sim2 = new StarshipMissionSim(ctlSel2.value, S.wind, S.gsig);
@@ -1560,7 +1596,7 @@ function resetMission(jumpTo = null) {
   document.getElementById("banner").classList.remove("show");
   applyDuelLayout();
 
-  if (S.track === "duel_catch" || S.track === "duel_flip") {
+  if (S.track.startsWith("duel")) {
     setupDuelState(S.sim, S.track);
     setupDuelState(S.sim2, S.track);
     S.running = (jumpTo === "go" || jumpTo === "duel_init");
@@ -1646,8 +1682,8 @@ function updateUI() {
   drawBoosterRing(document.getElementById("cv-booster-eng"), b.activeEng, b.thr);
   drawShipRing(document.getElementById("cv-ship-eng"), sh.activeEng);
 
-  if (S.track === "duel_catch" || S.track === "duel_flip") {
-    const isCatch = S.track === "duel_catch";
+  if (S.track.startsWith("duel")) {
+    const isCatch = S.track === "duel_catch" || S.track === "duel_sim2real";
     const vA = isCatch ? S.sim.b : S.sim.s, vB = isCatch ? S.sim2.b : S.sim2.s;
     const fmt = (id, v) => {
       const doneOk = v.phase === "caught" || v.phase === "landed", doneFail = v.phase === "crash";
@@ -1683,9 +1719,9 @@ function updateUI() {
 
 function drawXRayAndPhase() {
   if (!S.showXray) return;
-  const isShipFocus = S.track === "duel_flip" || (S.track !== "booster" && S.track !== "duel_catch" && (S.sim.s.phase === "flip_burn" || S.sim.s.phase === "rl_land" || S.sim.s.phase === "landed"));
+  const isShipFocus = S.track === "duel_flip" || (S.track !== "booster" && S.track !== "duel_catch" && S.track !== "duel_sim2real" && (S.sim.s.phase === "flip_burn" || S.sim.s.phase === "rl_land" || S.sim.s.phase === "landed"));
   const rlA = isShipFocus ? S.sim.s.rl : S.sim.b.rl;
-  const rlB = (S.track === "duel_catch" || S.track === "duel_flip") ? (isShipFocus ? S.sim2.s.rl : S.sim2.b.rl) : null;
+  const rlB = S.track.startsWith("duel") ? (isShipFocus ? S.sim2.s.rl : S.sim2.b.rl) : null;
 
   // 1. CBF Phase-Space Envelope Canvas (h [0..145m] vs |vy| [0..22 m/s])
   const cp = document.getElementById("cv-phase"), ctx = cp.getContext("2d"), W = cp.width, H = cp.height;
@@ -1699,11 +1735,11 @@ function drawXRayAndPhase() {
   ctx.fillStyle = "rgba(16,185,129,0.22)";
   ctx.fillRect(toX(0), toY(10), toX(2.0) - toX(0), toY(0) - toY(10));
 
-  // CBF Safety Boundary: |v_safe(h)| = max(1.45, sqrt(2*4.2*max(h-0.6,0)))
+  // CBF Safety Boundary: |v_safe(h)| = max(0.95, sqrt(2*2.2*max(h-1.2,0)))
   ctx.strokeStyle = "#ef4444"; ctx.setLineDash([4, 3]); ctx.lineWidth = 1.5;
   ctx.beginPath();
   for (let hg = 0; hg <= 145; hg += 2) {
-    const vs = Math.max(1.45, Math.sqrt(2 * 4.2 * Math.max(hg - 0.6, 0)));
+    const vs = Math.max(0.95, Math.sqrt(2 * 2.2 * Math.max(hg - 1.2, 0)));
     const px = toX(vs), py = toY(hg);
     if (hg === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
   }
@@ -1764,10 +1800,12 @@ function drawXRayAndPhase() {
 }
 
 function runStormBatch() {
-  const N = 20, idA = ctlSel.value, idB = ctlSel2.value;
+  const N = 20, idA = ctlSel.value, idB = ctlSel2.value, s2r = S.batchSim2Real;
   const rng = gaussSrc(9001);
   const runOne = (id, cond) => {
-    const r = new TerminalRLRunner(id, [cond.wx, cond.wz], cond.gsig);
+    const r = new TerminalRLRunner(id, [cond.wx, cond.wz], cond.gsig, {
+      delaySteps: s2r ? 1 : 0, massScale: cond.massScale, thrustScale: cond.thrustScale
+    });
     r.init(cond.x, cond.y, cond.z, cond.vx, cond.vy, cond.vz, cond.tilt, cond.az);
     for (let t = 0; t < 500 && !r.done; t++) r.step(cond.z1[t], cond.z2[t]);
     const xerr = r.td ? r.td.xerr : Math.hypot(r.pos[0], r.pos[2]);
@@ -1782,6 +1820,8 @@ function runStormBatch() {
       vx: rng() * 1.4, vy: -14 + rng() * 2, vz: rng() * 1.4,
       tilt: 2.0 + Math.abs(rng()) * 1.5, az: (i / N) * 6.283,
       wx: baseWx + rng() * 2.2, wz: baseWz + rng() * 2.2, gsig: Math.max(1.2, S.gsig),
+      massScale: s2r ? (0.85 + (i % 5) * 0.09) : 1.0,
+      thrustScale: s2r ? (0.90 + (i % 3) * 0.09) : 1.0,
       z1: Array.from({ length: 500 }, () => rng()), z2: Array.from({ length: 500 }, () => rng()),
     };
     resA.push(runOne(idA, cond));
@@ -1790,6 +1830,7 @@ function runStormBatch() {
   const okA = resA.filter(r => r.ok).length, okB = resB.filter(r => r.ok).length;
   const errA = resA.reduce((s, r) => s + r.xerr, 0) / N, errB = resB.reduce((s, r) => s + r.xerr, 0) / N;
   document.getElementById("batch-summary").innerHTML =
+    `<span style="color:#94a3b8">${s2r ? "Sim2Real (50ms+Mass)" : "Storm Crosswind"} · 20 eps:</span><br>` +
     `<span style="color:#38bdf8"><b>${idA}: ${okA}/${N} (${Math.round(okA/N*100)}%)</b></span> · avg ${errA.toFixed(1)}m<br>` +
     `<span style="color:#f59e0b"><b>${idB}: ${okB}/${N} (${Math.round(okB/N*100)}%)</b></span> · avg ${errB.toFixed(1)}m`;
 
@@ -2002,13 +2043,14 @@ for (const k of ["wx","wz","gsig"]) sl[k].oninput = () => {
 
 document.getElementById("sel-track").onchange = e => {
   S.track = e.target.value;
-  if (S.track === "duel_catch" || S.track === "duel_flip") resetMission("duel_init");
-  else applyDuelLayout();
+  if (S.track.startsWith("duel")) resetMission("duel_init");
+  else { setXrayVisible(false); applyDuelLayout(); }
 };
 document.getElementById("sel-cam").onchange = e => { S.cam = e.target.value; };
 document.getElementById("sel-warp").onchange = e => { S.warp = e.target.value; };
-document.getElementById("b-vec").onclick = e => { S.showVec = !S.showVec; e.target.textContent = S.showVec ? "3D Vectors: ON" : "3D Vectors: OFF"; e.target.classList.toggle("active", S.showVec); };
-document.getElementById("b-xray").onclick = e => { S.showXray = !S.showXray; e.target.textContent = S.showXray ? "AI X-Ray: ON" : "AI X-Ray: OFF"; e.target.classList.toggle("active", S.showXray); document.getElementById("xray-dock").classList.toggle("hidden", !S.showXray); };
+document.getElementById("b-vec").onclick = e => { S.showVec = !S.showVec; e.target.textContent = S.showVec ? "Vectors: ON" : "Vectors: OFF"; e.target.classList.toggle("active", S.showVec); };
+document.getElementById("b-xray").onclick = () => setXrayVisible(!S.showXray);
+document.getElementById("b-batch-s2r").onclick = e => { S.batchSim2Real = !S.batchSim2Real; e.target.textContent = S.batchSim2Real ? "Sim2Real: ON" : "Sim2Real: OFF"; e.target.classList.toggle("active", S.batchSim2Real); };
 document.getElementById("b-batch").onclick = runStormBatch;
 document.getElementById("b-audio").onclick = e => { const on = sfx.toggle(); e.target.textContent = on ? "Audio: ON" : "Audio: OFF"; e.target.classList.toggle("active", on); };
 document.getElementById("b-launch").onclick = () => resetMission("go");
@@ -2021,17 +2063,17 @@ let tPrev = performance.now();
 function animate(now) {
   const dtr = Math.min(0.05, (now - tPrev) / 1000); tPrev = now;
   if (S.running) {
-    const warp = (S.track === "duel_catch" || S.track === "duel_flip") ? 1.0 : getWarp();
+    const warp = S.track.startsWith("duel") ? 1.0 : getWarp();
     const nSub = Math.max(1, Math.min(40, Math.ceil(dtr * warp / 0.05))), dt = (dtr * warp) / nSub;
     for (let k = 0; k < nSub; k++) {
       const z1 = S.rng(), z2 = S.rng();
       S.sim.step(dt, z1, z2);
-      if (S.track === "duel_catch" || S.track === "duel_flip") S.sim2.step(dt, z1, z2);
+      if (S.track.startsWith("duel")) S.sim2.step(dt, z1, z2);
     }
     updateUI();
     drawXRayAndPhase();
   }
-  if (S.track === "duel_catch") {
+  if (S.track === "duel_catch" || S.track === "duel_sim2real") {
     renderPane(panes[0], S.sim, dtr, "booster");
     renderPane(panes[1], S.sim2, dtr, "booster");
   } else if (S.track === "duel_flip") {
@@ -2043,7 +2085,7 @@ function animate(now) {
   } else {
     renderPane(panes[0], S.sim, dtr, S.track);
   }
-  const activeV = (S.track === "booster" || S.track === "duel_catch") ? S.sim.b : S.sim.s;
+  const activeV = (S.track === "booster" || S.track === "duel_catch" || S.track === "duel_sim2real") ? S.sim.b : S.sim.s;
   sfx.update(S.running ? Math.max(S.sim.b.thr, S.sim.s.thr) : 0, Math.max(S.sim.b.activeEng, S.sim.s.activeEng), activeV.plasma);
   requestAnimationFrame(animate);
 }

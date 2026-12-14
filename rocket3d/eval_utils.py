@@ -19,9 +19,10 @@ def evaluate_controller(
     n_episodes: int = 500,
     n_envs: int = 50,
     record_trajs: int = 8,
+    env_kwargs: dict | None = None,
 ) -> dict:
     """Evaluate a controller deterministically on fixed test episodes."""
-    env = VecRocket3D(n_envs=n_envs, cfg=cfg, mode=mode, seed=seed)
+    env = VecRocket3D(n_envs=n_envs, cfg=cfg, mode=mode, seed=seed, **(env_kwargs or {}))
     if hasattr(ctl, "reset"):
         ctl.reset()
     obs = env.get_obs()
@@ -293,4 +294,41 @@ def generate_plots(results: dict, curves: dict, out_dir: str, wind_sweep: dict |
         ax.legend(ncol=2, fontsize=8.5, frameon=True)
         fig.tight_layout()
         fig.savefig(os.path.join(out_dir, "wind_robustness_3d.png"))
+        plt.close(fig)
+
+    # 6. Ablation Study & Sim-to-Real Robustness (50ms Delay + Mass/Thrust Uncertainty)
+    ablation = results.get("ablation")
+    sim2real = results.get("sim2real")
+    if ablation and sim2real:
+        fig, axes = plt.subplots(1, 2, figsize=(11.5, 4.3), dpi=200)
+        ab_names = list(ablation.keys())
+        ab_rand = [ablation[k]["randomized"]["success_rate"] for k in ab_names]
+        ab_s2r = [ablation[k]["sim2real"]["success_rate"] for k in ab_names]
+        xa = np.arange(len(ab_names))
+        axes[0].bar(xa - 0.18, ab_rand, 0.35, label="Randomized (±8 m/s)", color="#0B2A5B")
+        axes[0].bar(xa + 0.18, ab_s2r, 0.35, label="Sim2Real (50ms Lag + ±20% Mass)", color="#0284C7")
+        axes[0].set_xticks(xa)
+        axes[0].set_xticklabels(ab_names, rotation=12, fontsize=8.5)
+        axes[0].set_ylim(0, 112)
+        axes[0].set_ylabel("Landing Success Rate (%)")
+        axes[0].set_title("Res-PPO Ablation Study: Component Contribution")
+        axes[0].legend(fontsize=8)
+        for i, (v1, v2) in enumerate(zip(ab_rand, ab_s2r)):
+            axes[0].text(i - 0.18, v1 + 1.5, f"{v1:.1f}", ha="center", fontsize=7.5)
+            axes[0].text(i + 0.18, v2 + 1.5, f"{v2:.1f}", ha="center", fontsize=7.5)
+
+        s_names = list(sim2real.keys())
+        s_vals = [sim2real[k]["success_rate"] for k in s_names]
+        s_cols = [COLORS.get(k, "#4B5563") for k in s_names]
+        xs = np.arange(len(s_names))
+        axes[1].bar(xs, s_vals, 0.55, color=s_cols)
+        axes[1].set_xticks(xs)
+        axes[1].set_xticklabels(s_names, rotation=12, fontsize=9)
+        axes[1].set_ylim(0, 112)
+        axes[1].set_ylabel("Landing Success Rate (%)")
+        axes[1].set_title("Sim-to-Real Stress Test (50ms Delay + ±20% Mass + Gusts)")
+        for i, v in enumerate(s_vals):
+            axes[1].text(i, v + 1.5, f"{v:.1f}%", ha="center", fontsize=8)
+        fig.tight_layout()
+        fig.savefig(os.path.join(out_dir, "ablation_sim2real_3d.png"))
         plt.close(fig)

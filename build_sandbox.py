@@ -308,9 +308,9 @@ function makeRLController(spec) {
         const Tcmd = mass*(C.g + p.kp_v*ev + p.ki_v*integ) / Math.max(u[1], 0.7);
         let thrCmd = Tcmd / C.max_thrust + spec.thr_scale * d0;
         if (spec.use_cbf) {
-          const vs = -Math.max(1.45, Math.sqrt(2*4.2*Math.max(hgt - 0.6, 0)));
-          if (hgt < 35 && vy < vs) {
-            const tr = clip(mass*(C.g + 4.5*(vs - vy))/(Math.max(u[1], 0.65)*C.max_thrust), p.off_thr + 0.05, 1);
+          const vs = -Math.max(0.95, Math.sqrt(2*2.2*Math.max(hgt - 1.2, 0)));
+          if (hgt < 30 && vy < vs) {
+            const tr = clip(mass*(C.g + 6.0*(vs - vy))/(Math.max(u[1], 0.65)*C.max_thrust), C.min_throttle, 1);
             thrCmd = Math.max(thrCmd, tr);
           }
         }
