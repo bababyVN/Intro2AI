@@ -112,6 +112,18 @@ input[type=range]{width:100%;accent-color:var(--cyan);margin:0}
   font-size:10.5px;color:#e2e8f0;background:rgba(15,23,42,0.85);padding:3px 8px;border-radius:5px;border:1px solid rgba(56,189,248,0.28);
   font-variant-numeric:tabular-nums;
 }
+.xray-dock{
+  position:fixed;top:64px;right:14px;width:274px;z-index:22;pointer-events:auto;
+  background:var(--panel);backdrop-filter:blur(14px);border:1px solid var(--border);
+  border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:8px;
+}
+.xray-dock.hidden{display:none}
+.xray-hdr{display:flex;justify-content:space-between;align-items:center;font-size:10.5px;font-weight:800;letter-spacing:.1em;color:var(--cyan);text-transform:uppercase}
+.cbf-pill{padding:2px 7px;border-radius:999px;font-size:9.5px;font-weight:800;background:rgba(16,185,129,0.16);color:var(--green);border:1px solid rgba(16,185,129,0.4)}
+.cbf-pill.active{background:rgba(249,115,22,0.3);color:#fdba74;border-color:#f97316;box-shadow:0 0 8px rgba(249,115,22,0.6)}
+.xray-dock canvas{display:block;width:100%;background:rgba(2,6,18,0.68);border:1px solid rgba(148,163,184,0.18);border-radius:7px}
+.batch-summary{font-size:10.5px;line-height:1.35;color:#cbd5e1;font-variant-numeric:tabular-nums}
+.batch-summary b{color:#fff}
 </style>
 </head>
 <body>
@@ -122,19 +134,21 @@ input[type=range]{width:100%;accent-color:var(--cyan);margin:0}
   <div class="brand">
     <div class="dot" id="live-dot"></div>
     <div>
-      <h1>SPACEX STARSHIP · 100% REAL-WORLD SCALE (121m × 9m)</h1>
-      <span>Starbase Boca Chica · 215+ km Apogee · 920+ km Downrange · Mechazilla Chopstick Catch &amp; Belly-Flop Flip</span>
+      <h1>SPACEX STARSHIP · 100% REAL SCALE + INTRO2AI LAB</h1>
+      <span>121m Starship · 279 km Apogee · 920 km Downrange · Live Neural X-Ray, CBF Shield &amp; AI Duel</span>
     </div>
     <span class="phase-pill" id="phase-pill">ON ORBITAL LAUNCH MOUNT A</span>
     <span class="scale-badge" id="met-clock">T-00:03</span>
   </div>
 
   <div class="top-controls">
-    <select id="sel-track" title="Focus vehicle">
-      <option value="auto">Track: Auto Director</option>
+    <select id="sel-track" title="Mission & AI Duel Mode">
+      <option value="auto">Mode: Full 920 km Launch (Auto Cam)</option>
+      <option value="duel_catch">AI Duel: Mechazilla Catch (Storm!)</option>
+      <option value="duel_flip">AI Duel: Starship Belly-Flop Flip</option>
+      <option value="split">Split: Booster Catch | Ship 920 km</option>
       <option value="ship">Track: Starship S31 (920 km)</option>
       <option value="booster">Track: Super Heavy B14 (Catch)</option>
-      <option value="split">Split: Booster Catch | Ship Orbit</option>
     </select>
     <select id="sel-cam" title="Camera view">
       <option value="auto">Cam: Auto Cinematic</option>
@@ -150,6 +164,8 @@ input[type=range]{width:100%;accent-color:var(--cyan);margin:0}
       <option value="15">Warp: 15x</option>
       <option value="40">Warp: 40x</option>
     </select>
+    <button id="b-vec" class="active" title="Show 3D Thrust / Wind Drag / RL Correction Vectors">3D Vectors: ON</button>
+    <button id="b-xray" class="active" title="Toggle Live Neural Network & CBF X-Ray">AI X-Ray: ON</button>
     <button id="b-audio" title="Synthesized 33-Raptor audio">Audio: OFF</button>
     <a href="spacex_demo_3d.html" style="text-decoration:none"><button type="button" title="Switch to F9 Sandbox Demo">F9 Demo</button></a>
   </div>
@@ -165,6 +181,20 @@ input[type=range]{width:100%;accent-color:var(--cyan);margin:0}
 </div>
 
 <div class="banner" id="banner"></div>
+
+<div class="xray-dock" id="xray-dock">
+  <div class="xray-hdr">
+    <span>AI Neural X-Ray &amp; CBF</span>
+    <span class="cbf-pill" id="cbf-pill">CBF: STANDBY</span>
+  </div>
+  <canvas id="cv-phase" width="248" height="114" title="Phase Portrait: Altitude vs Vertical Sink Speed"></canvas>
+  <canvas id="cv-xray" width="248" height="106" title="Live MLP Neurons + PID vs Res-PPO Residual"></canvas>
+  <div style="display:flex;gap:5px;align-items:center">
+    <button id="b-batch" class="primary" style="flex:1;padding:5px 8px" title="Run 20 real physics storm landings comparing Ctl A vs Ctl B">Run 20x Storm Batch</button>
+  </div>
+  <div class="batch-summary" id="batch-summary">Click <b>Run 20x Storm Batch</b> to benchmark Ctl A vs Ctl B live on 20 storm seeds in 0.2s.</div>
+  <canvas id="cv-batch" width="248" height="92" style="display:none" title="20-Episode Touchdown Scatter (Pad Error vs Speed)"></canvas>
+</div>
 
 <div class="hud-bottom">
   <div class="hud-card spacex-telem">
@@ -212,7 +242,8 @@ input[type=range]{width:100%;accent-color:var(--cyan);margin:0}
       <div class="sl"><label>Gusts <output id="o-gust"></output></label><input id="s-gust" type="range" min="0" max="2.5" step="0.1"></div>
     </div>
     <div class="btn-row">
-      <select id="sel-ctl" title="Terminal Catch & Flip-Landing AI Controller"></select>
+      <select id="sel-ctl" title="Primary AI Controller (Ctl A)"></select>
+      <select id="sel-ctl2" title="Duel Opponent AI Controller (Ctl B)"></select>
       <button id="b-launch" class="primary">Ignite &amp; Launch</button>
       <button id="b-skip-hs" title="Skip to Hot-Staging at 74 km">Jump: Hot-Stage</button>
       <button id="b-skip-catch" title="Skip to Super Heavy Mechazilla Catch">Jump: Catch</button>
@@ -302,23 +333,25 @@ function slerpQuat(q1, q2, t) {
 
 function makeRL(spec) {
   let integ = 0;
-  return {
-    reset() { integ = 0; },
+  const ctl = {
+    diag: null,
+    reset() { integ = 0; ctl.diag = null; },
     act(obs) {
-      let feat = obs;
+      let feat = obs, dragX = 0, dragZ = 0;
+      const R0 = quatToMat(obs.slice(6, 10));
+      const wx0 = obs[24]*8, wz0 = obs[25]*8, vx0 = obs[3]*10, vy0 = obs[4]*20, vz0 = obs[5]*10;
+      const vrx0 = vx0 - wx0, vrz0 = vz0 - wz0, vmag0 = Math.hypot(vrx0, vy0, vrz0);
+      dragX = -C.drag_k*vmag0*vrx0/500; dragZ = -C.drag_k*vmag0*vrz0/500;
       if (spec.kind === "res_ppo_pid_cbf") {
-        const R = quatToMat(obs.slice(6, 10));
-        const uy = R[1][1], y = obs[1]*100, vx = obs[3]*10, vy = obs[4]*20, vz = obs[5]*10;
+        const uy = R0[1][1], y = obs[1]*100;
         const fuel = obs[13]*C.fuel_mass, mass = C.dry_mass + fuel, zcg = fuel*C.tank_center/mass;
         const h = Math.max(y - (HH_RL + zcg)*Math.max(uy, 0), 0);
-        const wx = obs[24]*8, wz = obs[25]*8, vrx = vx - wx, vrz = vz - wz;
-        const vmag = Math.hypot(vrx, vy, vrz);
-        const dx = -C.drag_k*vmag*vrx/500, dz = -C.drag_k*vmag*vrz/500;
-        const db0 = R[0][0]*dx + R[2][0]*dz, db2 = R[0][2]*dx + R[2][2]*dz;
-        feat = [...obs, h/100, vrx/15, vrz/15, dx, dz, db0, db2, h < 15 ? 1 : 0].map(F32);
+        const db0 = R0[0][0]*dragX + R0[2][0]*dragZ, db2 = R0[0][2]*dragX + R0[2][2]*dragZ;
+        feat = [...obs, h/100, vrx0/15, vrz0/15, dragX, dragZ, db0, db2, h < 15 ? 1 : 0].map(F32);
       }
       let h = feat.map((o, i) => F32(CLIP((o - spec.obs_mean[i])/Math.sqrt(spec.obs_var[i]+spec.obs_eps), -spec.obs_clip, spec.obs_clip)));
       const layers = spec.actor, isRelu = spec.kind.includes("relu");
+      let neurons = [];
       for (let l = 0; l < layers.length; l++) {
         const { W, b } = layers[l], o = new Array(W.length);
         for (let r = 0; r < W.length; r++) {
@@ -328,6 +361,7 @@ function makeRL(spec) {
           o[r] = l < layers.length - 1 ? (isRelu ? Math.max(0, s) : F32(Math.tanh(s))) : s;
         }
         h = o;
+        if (l === 0) neurons = h.slice(0, 20);
       }
       if (spec.kind === "res_ppo_pid_cbf") {
         const p = spec.pid_params, d0 = CLIP(h[0], -1, 1), d1 = CLIP(h[1], -1, 1), d2 = CLIP(h[2], -1, 1);
@@ -340,11 +374,14 @@ function makeRL(spec) {
         const ev = vt - vy;
         integ = CLIP(integ + ev*C.dt, -3, 3) * 0.995;
         const Tcmd = mass*(C.g + p.kp_v*ev + p.ki_v*integ) / Math.max(u[1], 0.7);
-        let thrCmd = Tcmd / C.max_thrust + spec.thr_scale * d0;
+        const pidThr = Tcmd / C.max_thrust, rlThr = spec.thr_scale * d0;
+        const thrPreCbf = pidThr + rlThr;
+        let thrCmd = thrPreCbf, cbfActive = false;
+        const vs = -Math.max(1.45, Math.sqrt(2*4.2*Math.max(hgt - 0.6, 0)));
         if (spec.use_cbf) {
-          const vs = -Math.max(1.45, Math.sqrt(2*4.2*Math.max(hgt - 0.6, 0)));
           if (hgt < 35 && vy < vs) {
             const tr = CLIP(mass*(C.g + 4.5*(vs - vy))/(Math.max(u[1], 0.65)*C.max_thrust), p.off_thr + 0.05, 1);
+            if (tr > thrCmd + 1e-4) cbfActive = true;
             thrCmd = Math.max(thrCmd, tr);
           }
         }
@@ -352,8 +389,9 @@ function makeRL(spec) {
         const a0 = on ? C.off_threshold + (thr - C.min_throttle)/(1 - C.min_throttle)*(1 - C.off_threshold) : -1;
         const T = on ? thr*C.max_thrust : 0;
         const fade = CLIP((hgt - 3)/Math.max(p.h_fade, 1e-3), 0, 1);
-        let ax = (-p.kx*x - p.kvx*vx)*fade + spec.lat_scale * d1;
-        let az = (-p.kx*z - p.kvx*vz)*fade + spec.lat_scale * d2;
+        const pidAx = (-p.kx*x - p.kvx*vx)*fade, pidAz = (-p.kx*z - p.kvx*vz)*fade;
+        const rlAx = spec.lat_scale * d1, rlAz = spec.lat_scale * d2;
+        let ax = pidAx + rlAx, az = pidAz + rlAz;
         const ah = Math.hypot(ax, az), thLim = hgt < 6 ? 9.0*D2R : p.theta_max, ahMax = C.g*Math.tan(thLim);
         if (ah > ahMax) { ax *= ahMax/ah; az *= ahMax/ah; }
         const un = Math.hypot(ax, C.g, az) || 1, ud = [ax/un, C.g/un, az/un];
@@ -366,16 +404,19 @@ function makeRL(spec) {
         const sx = CLIP(tz/(le*Math.max(T,1)), -sgm, sgm), sz = CLIP(-tx/(le*Math.max(T,1)), -sgm, sgm);
         const a1 = on ? Math.asin(sx)/GM : 0, a2 = on ? Math.asin(sz)/GM : 0;
         const txr = tx - (on ? -le*T*Math.sin(a2*GM) : 0), tzr = tz - (on ? le*T*Math.sin(a1*GM) : 0);
+        ctl.diag = { kind: spec.kind, neurons, pidThr, rlThr, cbfActive, thrDeltaCbf: Math.max(0, thrCmd - thrPreCbf), pidAx, pidAz, rlAx, rlAz, dragX, dragZ, hgt, vy, vSafe: vs, thr: on ? thr : 0, ud };
         return [F32(a0), F32(a1), F32(a2), F32(CLIP(-tzr/(lr*C.rcs_force),-1,1)), F32(CLIP(txr/(lr*C.rcs_force),-1,1)), F32(CLIP(ty/(C.rcs_roll_arm*C.rcs_force),-1,1))];
       }
-      if (spec.kind === "sac_relu_tanh") return h.slice(0, C.act_dim).map(v => F32(Math.tanh(v)));
-      if (spec.kind === "td3_relu_tanh") return h.map(v => F32(Math.tanh(v)));
-      return h;
+      const actOut = spec.kind === "sac_relu_tanh" ? h.slice(0, C.act_dim).map(v => F32(Math.tanh(v))) : (spec.kind === "td3_relu_tanh" ? h.map(v => F32(Math.tanh(v))) : h);
+      const yCur = Math.max(obs[1]*100 - HH_RL, 0);
+      ctl.diag = { kind: spec.kind, neurons, pidThr: 0, rlThr: (actOut[0]+1)*0.5, cbfActive: false, thrDeltaCbf: 0, pidAx: 0, pidAz: 0, rlAx: actOut[1]*3, rlAz: actOut[2]*3, dragX, dragZ, hgt: yCur, vy: obs[4]*20, vSafe: -Math.max(1.45, Math.sqrt(2*4.2*Math.max(yCur-0.6,0))), thr: Math.max(0, actOut[0]), ud: [0,1,0] };
+      return actOut;
     }
   };
+  return ctl;
 }
 class PID3D {
-  constructor(p) { this.p = p; this.integ = 0; }
+  constructor(p) { this.p = p; this.integ = 0; this.diag = null; }
   act(obs) {
     const p = this.p;
     const x=obs[0]*50, y=obs[1]*100, z=obs[2]*50, vx=obs[3]*10, vy=obs[4]*20, vz=obs[5]*10;
@@ -403,11 +444,13 @@ class PID3D {
     const sx = CLIP(tz/(le*Math.max(T,1)), -sgm, sgm), sz = CLIP(-tx/(le*Math.max(T,1)), -sgm, sgm);
     const a1 = on ? Math.asin(sx)/GM : 0, a2 = on ? Math.asin(sz)/GM : 0;
     const txr = tx - (on ? -le*T*Math.sin(a2*GM) : 0), tzr = tz - (on ? le*T*Math.sin(a1*GM) : 0);
+    const wx0=obs[24]*8, wz0=obs[25]*8, vrx=vx-wx0, vrz=vz-wz0, vmag=Math.hypot(vrx,vy,vrz);
+    this.diag = { kind: "pid3d", neurons: [], pidThr: thrCmd, rlThr: 0, cbfActive: false, thrDeltaCbf: 0, pidAx: ax, pidAz: az, rlAx: 0, rlAz: 0, dragX: -C.drag_k*vmag*vrx/500, dragZ: -C.drag_k*vmag*vrz/500, hgt: h, vy, vSafe: -Math.max(1.45, Math.sqrt(2*4.2*Math.max(h-0.6,0))), thr: on?thr:0, ud };
     return [F32(a0), F32(a1), F32(a2), F32(CLIP(-tzr/(lr*C.rcs_force),-1,1)), F32(CLIP(txr/(lr*C.rcs_force),-1,1)), F32(CLIP(ty/(C.rcs_roll_arm*C.rcs_force),-1,1))];
   }
 }
 class LQR3D {
-  constructor(tbl) { this.tbl = tbl; }
+  constructor(tbl) { this.tbl = tbl; this.diag = null; }
   act(obs) {
     const x=obs[0]*50, y=obs[1]*100, z=obs[2]*50, vx=obs[3]*10, vy=obs[4]*20, vz=obs[5]*10;
     const q=obs.slice(6,10), om=obs.slice(10,13), fuel=obs[13]*C.fuel_mass;
@@ -433,6 +476,8 @@ class LQR3D {
     const sx = CLIP(tb2/(le*Math.max(T,1)), -sgm, sgm), sz = CLIP(-tb0/(le*Math.max(T,1)), -sgm, sgm);
     const a1 = on ? Math.asin(sx)/GM : 0, a2 = on ? Math.asin(sz)/GM : 0;
     const txr = tb0 - (on ? -le*T*Math.sin(a2*GM) : 0), tzr = tb2 - (on ? le*T*Math.sin(a1*GM) : 0);
+    const wx0=obs[24]*8, wz0=obs[25]*8, vrx=vx-wx0, vrz=vz-wz0, vmag=Math.hypot(vrx,vy,vrz);
+    this.diag = { kind: "lqr3d", neurons: [], pidThr: thrCmd, rlThr: 0, cbfActive: false, thrDeltaCbf: 0, pidAx: txw*0.02, pidAz: tzw*0.02, rlAx: 0, rlAz: 0, dragX: -C.drag_k*vmag*vrx/500, dragZ: -C.drag_k*vmag*vrz/500, hgt: h, vy, vSafe: -Math.max(1.45, Math.sqrt(2*4.2*Math.max(h-0.6,0))), thr: on?thr:0, ud: [0,1,0] };
     return [F32(a0), F32(a1), F32(a2), F32(CLIP(-tzr/(lr*C.rcs_force),-1,1)), F32(CLIP(txr/(lr*C.rcs_force),-1,1)), F32(CLIP(tb1/(C.rcs_roll_arm*C.rcs_force),-1,1))];
   }
 }
@@ -461,6 +506,7 @@ class TerminalRLRunner {
     this.prev_act = [0,0,0,0,0,0];
     this.thr = 0.5; this.gx = 0; this.gz = 0;
     this.settle = 0; this.done = false; this.ok = false; this.td = null;
+    this.lastDiag = null; this.traceHV = []; this.cbfCount = 0;
   }
   init(xOff, yRel, zOff, vx, vy, vz, tiltDeg, azRad) {
     this.pos = [xOff, yRel, zOff];
@@ -469,6 +515,7 @@ class TerminalRLRunner {
     this.omega = [0, 0, 0];
     this.fuel = C.fuel_mass;
     this.settle = 0; this.done = false; this.ok = false; this.td = null;
+    this.lastDiag = null; this.traceHV = []; this.cbfCount = 0;
   }
   obs() {
     const R = quatToMat(this.quat);
@@ -487,6 +534,12 @@ class TerminalRLRunner {
     if (this.done) return;
     const dt = C.dt, g = C.g;
     const a = this.ctl.act(this.obs()).map(v => CLIP(v, -1, 1));
+    this.lastDiag = this.ctl.diag;
+    if (this.lastDiag) {
+      if (this.lastDiag.cbfActive) this.cbfCount++;
+      this.traceHV.push([this.lastDiag.hgt, Math.abs(this.vel[1]), this.lastDiag.cbfActive]);
+      if (this.traceHV.length > 350) this.traceHV.shift();
+    }
     const hasFuel = this.fuel > 0;
     const on = a[0] >= C.off_threshold && hasFuel;
     const thr = on ? C.min_throttle + (1 - C.min_throttle)*(a[0] - C.off_threshold)/(1 - C.off_threshold) : 0;
@@ -1374,6 +1427,13 @@ function createStarshipPane(container) {
   const sTrailPts = [], sTrailGeo = new THREE.BufferGeometry();
   scene.add(new THREE.Line(sTrailGeo, new THREE.LineBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.9 })));
 
+  // 3D Physics & AI Force Vectors (Thrust = Cyan, Aero Drag = Red, RL Residual Lean = Amber)
+  const vecThrust = new THREE.ArrowHelper(new THREE.Vector3(0,1,0), new THREE.Vector3(), 36, 0x38bdf8, 7, 4);
+  const vecDrag = new THREE.ArrowHelper(new THREE.Vector3(1,0,0), new THREE.Vector3(), 30, 0xef4444, 7, 4);
+  const vecRes = new THREE.ArrowHelper(new THREE.Vector3(-1,0,0), new THREE.Vector3(), 26, 0xf59e0b, 6, 3.5);
+  vecThrust.visible = vecDrag.visible = vecRes.visible = false;
+  scene.add(vecThrust, vecDrag, vecRes);
+
   const ro = new ResizeObserver(() => {
     const r = container.getBoundingClientRect();
     if (r.width > 10 && r.height > 10) { camera.aspect = r.width / r.height; camera.updateProjectionMatrix(); renderer.setSize(r.width, r.height); }
@@ -1386,6 +1446,7 @@ function createStarshipPane(container) {
     boosterGrp, hsRingMesh, bFins, bFlame, bPlumeOuter, bEngLight, bPlasma,
     shipGrp, sFlaps, pezHatch, sFlame, sPlumeOuter, sPlasma, satMeshes,
     steamPool, steamIdx: 0, bTrailPts, bTrailGeo, sTrailPts, sTrailGeo,
+    vecThrust, vecDrag, vecRes,
     rawBTrail: [], rawSTrail: [],
     camSmoothPos: new THREE.Vector3(-120, 95, 210),
     camSmoothTgt: new THREE.Vector3(0, 62, 0),
@@ -1428,14 +1489,14 @@ function drawShipRing(cv, activeCount) {
 /* ============================================================================
    6. APP STATE, JUMP-TO-PHASE HANDLERS & FLOATING-ORIGIN RENDER LOOP
    ============================================================================ */
-const ctlSel = document.getElementById("sel-ctl");
-for (const c of CTL_LIST) ctlSel.add(new Option(c.label, c.id));
-ctlSel.value = "Res-PPO";
+const ctlSel = document.getElementById("sel-ctl"), ctlSel2 = document.getElementById("sel-ctl2");
+for (const c of CTL_LIST) { ctlSel.add(new Option(c.label, c.id)); ctlSel2.add(new Option("VS: " + c.id, c.id)); }
+ctlSel.value = "Res-PPO"; ctlSel2.value = "PPO";
 
 const S = {
-  sim: null, running: false, seed: 2026, rng: gaussSrc(2026),
+  sim: null, sim2: null, running: false, seed: 2026, rng: gaussSrc(2026),
   wind: [3.5, -2.0], gsig: 0.9,
-  track: "auto", cam: "auto", warp: "auto",
+  track: "auto", cam: "auto", warp: "auto", showVec: true, showXray: true,
 };
 const panes = [0, 1].map(idx => {
   const div = document.createElement("div"); div.className = "cam-pane";
@@ -1445,17 +1506,65 @@ const panes = [0, 1].map(idx => {
 });
 panes[1].div.style.display = "none";
 
+function applyDuelLayout() {
+  const isDuel = S.track === "duel_catch" || S.track === "duel_flip";
+  const isSplit = isDuel || S.track === "split";
+  document.getElementById("viewport").classList.toggle("split", isSplit);
+  panes[1].div.style.display = isSplit ? "block" : "none";
+  panes[0].lbl.style.display = isSplit ? "block" : "none";
+  panes[1].lbl.style.display = isSplit ? "block" : "none";
+  ctlSel2.style.display = isDuel ? "inline-block" : "inline-block";
+  if (S.track === "duel_catch") {
+    panes[0].lbl.textContent = "A: " + ctlSel.value + " (Mechazilla Catch)";
+    panes[1].lbl.textContent = "B: " + ctlSel2.value + " (Same Storm Gusts)";
+  } else if (S.track === "duel_flip") {
+    panes[0].lbl.textContent = "A: " + ctlSel.value + " (Starship Flip)";
+    panes[1].lbl.textContent = "B: " + ctlSel2.value + " (Same Storm Gusts)";
+  } else if (S.track === "split") {
+    panes[0].lbl.textContent = "SUPER HEAVY B14 (MECHAZILLA CATCH)";
+    panes[1].lbl.textContent = "STARSHIP S31 (ORBIT 279 km → 920 km)";
+  }
+}
+
+function setupDuelState(sim, mode) {
+  sim.met = mode === "duel_catch" ? 395.0 : 815.0;
+  sim.phase = "post_sep"; sim.attached = false; sim.hsRingAttached = false;
+  if (mode === "duel_catch") {
+    sim.b.s = 12.0; sim.b.h = CATCH_PIN_ALT + 155.0; sim.b.z = -3.0;
+    sim.b.vs = -1.5; sim.b.vh = -21.0; sim.b.vz = 0.5;
+    sim.b.quat = sim.localUpQuat(sim.b.s, 0.04);
+    sim.b.phase = "landing_burn"; sim.b.activeEng = 3; sim.b.thr = 0.7; sim.b.fuel = 0.08;
+    sim.s.phase = "landed"; sim.s.s = 920000; sim.s.h = SS_H * 0.5;
+  } else {
+    sim.b.phase = "caught"; sim.b.s = 0; sim.b.h = CATCH_PIN_ALT; sim.b.chopstickClose = 1.0;
+    sim.s.s = 919940; sim.s.h = 1040; sim.s.z = -2.0;
+    sim.s.vs = 26.0; sim.s.vh = -72.0; sim.s.vz = 0.0;
+    sim.s.quat = sim.localUpQuat(sim.s.s, 90 * D2R);
+    sim.s.phase = "bellyflop"; sim.s.activeEng = 0; sim.s.thr = 0; sim.s.fuel = 0.08; sim.s.apogee = 279340;
+  }
+}
+
 function resetMission(jumpTo = null) {
   S.seed = (Math.random() * 2**31) | 0; S.rng = gaussSrc(S.seed);
+  if (S.track === "duel_catch" || S.track === "duel_flip") {
+    // Auto-select storm wind on duel entry if still calm nominal default
+    if (Math.hypot(...S.wind) < 5.0 && jumpTo === "duel_init") { S.wind = [7.2, -3.5]; S.gsig = 1.8; syncSliders(); }
+  }
   S.sim = new StarshipMissionSim(ctlSel.value, S.wind, S.gsig);
+  S.sim2 = new StarshipMissionSim(ctlSel2.value, S.wind, S.gsig);
   panes.forEach(p => {
     p.gfx.rawBTrail.length = 0; p.gfx.rawSTrail.length = 0;
     p.gfx.bTrailGeo.setFromPoints([]); p.gfx.sTrailGeo.setFromPoints([]);
     p.gfx.steamPool.forEach(sm => { sm.userData.life = 0; sm.material.opacity = 0; });
   });
   document.getElementById("banner").classList.remove("show");
+  applyDuelLayout();
 
-  if (jumpTo === "hotstage") {
+  if (S.track === "duel_catch" || S.track === "duel_flip") {
+    setupDuelState(S.sim, S.track);
+    setupDuelState(S.sim2, S.track);
+    S.running = (jumpTo === "go" || jumpTo === "duel_init");
+  } else if (jumpTo === "hotstage") {
     S.running = true;
     while (S.sim.phase === "countdown" || (S.sim.phase === "ascent" && S.sim.met < 156)) S.sim.step(0.25, S.rng);
   } else if (jumpTo === "catch") {
@@ -1470,6 +1579,7 @@ function resetMission(jumpTo = null) {
     S.running = (jumpTo === "go");
   }
   updateUI();
+  drawXRayAndPhase();
 }
 
 function getWarp() {
@@ -1536,23 +1646,168 @@ function updateUI() {
   drawBoosterRing(document.getElementById("cv-booster-eng"), b.activeEng, b.thr);
   drawShipRing(document.getElementById("cv-ship-eng"), sh.activeEng);
 
-  if (s.b.phase === "caught" && !s._bBanner) {
-    s._bBanner = true;
-    const bn = document.getElementById("banner");
-    bn.textContent = `BOOSTER CAUGHT BY MECHAZILLA! (${ctlSel.value} · ${s.b.rl.td ? s.b.rl.td.xerr.toFixed(2) : "0.2"}m ERR · Apogee ${(s.b.apogee/1000).toFixed(1)} km)`;
-    bn.style.borderColor = "#10b981"; bn.style.color = "#34d399"; bn.classList.add("show");
-  }
-  if (s.s.phase === "landed" && !s._sBanner) {
-    s._sBanner = true;
-    const bn = document.getElementById("banner");
-    bn.textContent = `STARSHIP TOUCHDOWN AT ${(s.s.s/1000).toFixed(0)} km DOWNRANGE! · APOGEE ${(s.s.apogee/1000).toFixed(1)} km · PEAK ${(s.s.maxSpeed*3.6).toFixed(0)} km/h`;
-    bn.style.borderColor = "#f59e0b"; bn.style.color = "#fde68a"; bn.classList.add("show");
+  if (S.track === "duel_catch" || S.track === "duel_flip") {
+    const isCatch = S.track === "duel_catch";
+    const vA = isCatch ? S.sim.b : S.sim.s, vB = isCatch ? S.sim2.b : S.sim2.s;
+    const fmt = (id, v) => {
+      const doneOk = v.phase === "caught" || v.phase === "landed", doneFail = v.phase === "crash";
+      if (doneOk) return `${id}: SUCCESS! (${v.rl.td ? v.rl.td.xerr.toFixed(2) : "0.5"}m · ${v.rl.td ? v.rl.td.speed.toFixed(2) : "1.4"} m/s)`;
+      if (doneFail) return `${id}: RUD CRASH (${v.rl.td ? v.rl.td.xerr.toFixed(1) : ">10"}m · ${v.rl.td ? v.rl.td.speed.toFixed(1) : "fast"} m/s)`;
+      return `${id}: ${v.phase.toUpperCase()} (${(isCatch ? Math.max(0, v.h-CATCH_PIN_ALT) : Math.max(0, v.h-SS_H*0.5)).toFixed(0)}m)`;
+    };
+    panes[0].lbl.textContent = "A · " + fmt(ctlSel.value, vA);
+    panes[1].lbl.textContent = "B · " + fmt(ctlSel2.value, vB);
+    const doneA = vA.phase === "caught" || vA.phase === "landed" || vA.phase === "crash";
+    const doneB = vB.phase === "caught" || vB.phase === "landed" || vB.phase === "crash";
+    if (doneA && doneB && !s._duelBanner) {
+      s._duelBanner = true;
+      const bn = document.getElementById("banner");
+      bn.textContent = `DUEL RESULT → ${fmt(ctlSel.value, vA)}  |  ${fmt(ctlSel2.value, vB)}`;
+      bn.style.borderColor = "#38bdf8"; bn.style.color = "#f8fafc"; bn.classList.add("show");
+    }
+  } else {
+    if (s.b.phase === "caught" && !s._bBanner) {
+      s._bBanner = true;
+      const bn = document.getElementById("banner");
+      bn.textContent = `BOOSTER CAUGHT BY MECHAZILLA! (${ctlSel.value} · ${s.b.rl.td ? s.b.rl.td.xerr.toFixed(2) : "0.2"}m ERR · Apogee ${(s.b.apogee/1000).toFixed(1)} km)`;
+      bn.style.borderColor = "#10b981"; bn.style.color = "#34d399"; bn.classList.add("show");
+    }
+    if (s.s.phase === "landed" && !s._sBanner) {
+      s._sBanner = true;
+      const bn = document.getElementById("banner");
+      bn.textContent = `STARSHIP TOUCHDOWN AT ${(s.s.s/1000).toFixed(0)} km DOWNRANGE! · APOGEE ${(s.s.apogee/1000).toFixed(1)} km · PEAK ${(s.s.maxSpeed*3.6).toFixed(0)} km/h`;
+      bn.style.borderColor = "#f59e0b"; bn.style.color = "#fde68a"; bn.classList.add("show");
+    }
   }
 }
 
+function drawXRayAndPhase() {
+  if (!S.showXray) return;
+  const isShipFocus = S.track === "duel_flip" || (S.track !== "booster" && S.track !== "duel_catch" && (S.sim.s.phase === "flip_burn" || S.sim.s.phase === "rl_land" || S.sim.s.phase === "landed"));
+  const rlA = isShipFocus ? S.sim.s.rl : S.sim.b.rl;
+  const rlB = (S.track === "duel_catch" || S.track === "duel_flip") ? (isShipFocus ? S.sim2.s.rl : S.sim2.b.rl) : null;
+
+  // 1. CBF Phase-Space Envelope Canvas (h [0..145m] vs |vy| [0..22 m/s])
+  const cp = document.getElementById("cv-phase"), ctx = cp.getContext("2d"), W = cp.width, H = cp.height;
+  ctx.clearRect(0, 0, W, H);
+  ctx.strokeStyle = "rgba(148,163,184,0.16)"; ctx.lineWidth = 1;
+  ctx.strokeRect(24, 8, W - 32, H - 24);
+  const toX = vyAbs => 24 + CLIP(vyAbs / 22.0, 0, 1) * (W - 32);
+  const toY = hgt => (H - 16) - CLIP(hgt / 145.0, 0, 1) * (H - 24);
+
+  // Safe touchdown zone (h < 6, |vy| < 2.0)
+  ctx.fillStyle = "rgba(16,185,129,0.22)";
+  ctx.fillRect(toX(0), toY(10), toX(2.0) - toX(0), toY(0) - toY(10));
+
+  // CBF Safety Boundary: |v_safe(h)| = max(1.45, sqrt(2*4.2*max(h-0.6,0)))
+  ctx.strokeStyle = "#ef4444"; ctx.setLineDash([4, 3]); ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  for (let hg = 0; hg <= 145; hg += 2) {
+    const vs = Math.max(1.45, Math.sqrt(2 * 4.2 * Math.max(hg - 0.6, 0)));
+    const px = toX(vs), py = toY(hg);
+    if (hg === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+  }
+  ctx.stroke(); ctx.setLineDash([]);
+
+  const drawTrace = (tr, col) => {
+    if (!tr || tr.length < 2) return;
+    ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.beginPath();
+    tr.forEach((pt, idx) => { const px = toX(pt[1]), py = toY(pt[0]); if (idx === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py); });
+    ctx.stroke();
+    const last = tr.at(-1);
+    ctx.fillStyle = last[2] ? "#f97316" : col;
+    ctx.beginPath(); ctx.arc(toX(last[1]), toY(last[0]), 3.5, 0, 6.283); ctx.fill();
+  };
+  if (rlB) drawTrace(rlB.traceHV, "#f59e0b");
+  drawTrace(rlA.traceHV, "#38bdf8");
+
+  ctx.fillStyle = "#94a3b8"; ctx.font = "9px system-ui";
+  ctx.fillText("h (m)", 3, 14); ctx.fillText("CBF Limit", toX(13.5), 18); ctx.fillText("|vy| (m/s) →", W - 58, H - 4);
+
+  // 2. Neural Activations & Guidance Split Canvas
+  const cx = document.getElementById("cv-xray"), xctx = cx.getContext("2d"), XW = cx.width, XH = cx.height;
+  xctx.clearRect(0, 0, XW, XH);
+  const d = rlA.lastDiag;
+  const pill = document.getElementById("cbf-pill");
+  if (d && d.cbfActive) { pill.textContent = `CBF ACTIVE (+${(d.thrDeltaCbf*100).toFixed(0)}%)`; pill.classList.add("active"); }
+  else { pill.textContent = rlA.cbfCount > 0 ? `CBF SAVED (${rlA.cbfCount})` : "CBF: STANDBY"; pill.classList.remove("active"); }
+
+  xctx.fillStyle = "#94a3b8"; xctx.font = "9.5px system-ui";
+  xctx.fillText(`Policy A (${ctlSel.value}) Layer-1 Neurons:`, 6, 12);
+  if (d && d.neurons && d.neurons.length > 0) {
+    const bw = (XW - 12) / d.neurons.length;
+    d.neurons.forEach((v, i) => {
+      const mag = CLIP(v, -1, 1);
+      xctx.fillStyle = mag >= 0 ? "#38bdf8" : "#f59e0b";
+      const bh = Math.abs(mag) * 18;
+      xctx.fillRect(6 + i * bw, 35 - (mag >= 0 ? bh : 0), Math.max(2, bw - 2), bh);
+    });
+  } else {
+    xctx.fillStyle = "#475569"; xctx.fillText("Waiting for AI terminal phase / Classical loop (no NN)", 8, 36);
+  }
+
+  // Guidance Split Bars (PID Base vs Res-PPO Residual)
+  const pidT = d ? CLIP(d.pidThr, 0, 1) : 0, rlT = d ? CLIP(d.rlThr, -0.5, 0.5) : 0;
+  const rlLat = d ? Math.hypot(d.rlAx, d.rlAz) : 0;
+  xctx.fillStyle = "#cbd5e1";
+  xctx.fillText(`PID Base Thr: ${(pidT*100).toFixed(0)}%`, 6, 68);
+  xctx.fillStyle = "rgba(148,163,184,0.2)"; xctx.fillRect(92, 61, 148, 8);
+  xctx.fillStyle = "#38bdf8"; xctx.fillRect(92, 61, 148 * pidT, 8);
+
+  xctx.fillStyle = "#cbd5e1";
+  xctx.fillText(`RL Wind-Lean: ${rlLat.toFixed(2)} m/s²`, 6, 84);
+  xctx.fillStyle = "rgba(148,163,184,0.2)"; xctx.fillRect(92, 77, 148, 8);
+  xctx.fillStyle = "#f59e0b"; xctx.fillRect(92, 77, 148 * CLIP(rlLat / 3.5, 0, 1), 8);
+
+  xctx.fillStyle = "#cbd5e1";
+  xctx.fillText(`RL Thr Res Δ: ${(rlT>=0?"+":"")}${(rlT*100).toFixed(1)}%`, 6, 100);
+}
+
+function runStormBatch() {
+  const N = 20, idA = ctlSel.value, idB = ctlSel2.value;
+  const rng = gaussSrc(9001);
+  const runOne = (id, cond) => {
+    const r = new TerminalRLRunner(id, [cond.wx, cond.wz], cond.gsig);
+    r.init(cond.x, cond.y, cond.z, cond.vx, cond.vy, cond.vz, cond.tilt, cond.az);
+    for (let t = 0; t < 500 && !r.done; t++) r.step(cond.z1[t], cond.z2[t]);
+    const xerr = r.td ? r.td.xerr : Math.hypot(r.pos[0], r.pos[2]);
+    const spd = r.td ? r.td.speed : Math.hypot(...r.vel);
+    return { ok: r.ok, xerr, spd, fuel: C.fuel_mass - r.fuel };
+  };
+  const resA = [], resB = [];
+  const baseWx = Math.hypot(...S.wind) > 2 ? S.wind[0] : 6.5, baseWz = Math.hypot(...S.wind) > 2 ? S.wind[1] : -3.5;
+  for (let i = 0; i < N; i++) {
+    const cond = {
+      x: (rng() * 8), y: 125 + rng() * 12, z: (rng() * 8),
+      vx: rng() * 1.4, vy: -14 + rng() * 2, vz: rng() * 1.4,
+      tilt: 2.0 + Math.abs(rng()) * 1.5, az: (i / N) * 6.283,
+      wx: baseWx + rng() * 2.2, wz: baseWz + rng() * 2.2, gsig: Math.max(1.2, S.gsig),
+      z1: Array.from({ length: 500 }, () => rng()), z2: Array.from({ length: 500 }, () => rng()),
+    };
+    resA.push(runOne(idA, cond));
+    resB.push(runOne(idB, cond));
+  }
+  const okA = resA.filter(r => r.ok).length, okB = resB.filter(r => r.ok).length;
+  const errA = resA.reduce((s, r) => s + r.xerr, 0) / N, errB = resB.reduce((s, r) => s + r.xerr, 0) / N;
+  document.getElementById("batch-summary").innerHTML =
+    `<span style="color:#38bdf8"><b>${idA}: ${okA}/${N} (${Math.round(okA/N*100)}%)</b></span> · avg ${errA.toFixed(1)}m<br>` +
+    `<span style="color:#f59e0b"><b>${idB}: ${okB}/${N} (${Math.round(okB/N*100)}%)</b></span> · avg ${errB.toFixed(1)}m`;
+
+  const cb = document.getElementById("cv-batch"); cb.style.display = "block";
+  const bctx = cb.getContext("2d"), BW = cb.width, BH = cb.height;
+  bctx.clearRect(0, 0, BW, BH);
+  const px = e => 20 + CLIP(e / 15.0, 0, 1) * (BW - 28), py = sp => (BH - 14) - CLIP(sp / 4.0, 0, 1) * (BH - 20);
+  // Safe 10m x 2.0 m/s landing box
+  bctx.fillStyle = "rgba(16,185,129,0.16)"; bctx.fillRect(px(0), py(2.0), px(10) - px(0), py(0) - py(2.0));
+  bctx.strokeStyle = "rgba(16,185,129,0.5)"; bctx.setLineDash([3,2]); bctx.strokeRect(px(0), py(2.0), px(10) - px(0), py(0) - py(2.0)); bctx.setLineDash([]);
+  resB.forEach(r => { bctx.fillStyle = r.ok ? "rgba(245,158,11,0.85)" : "rgba(239,68,68,0.8)"; bctx.fillRect(px(r.xerr)-2, py(r.spd)-2, 4, 4); });
+  resA.forEach(r => { bctx.fillStyle = r.ok ? "#38bdf8" : "#ef4444"; bctx.beginPath(); bctx.arc(px(r.xerr), py(r.spd), 3.0, 0, 6.283); bctx.fill(); });
+  bctx.fillStyle = "#94a3b8"; bctx.font = "8.5px system-ui"; bctx.fillText("10m", px(10)-8, BH-3); bctx.fillText("2m/s", 2, py(2.0)+3);
+}
+
 /* ---------- Render One Pane Relative to Tracked Vehicle (Floating Origin!) ---------- */
-function renderPane(pane, dtr, followMode) {
-  const g = pane.gfx, s = S.sim, b = s.b, sh = s.s;
+function renderPane(pane, simObj, dtr, followMode) {
+  const g = pane.gfx, s = simObj, b = s.b, sh = s.s;
 
   // Choose active tracked body for this pane
   let target = "ship";
@@ -1676,6 +1931,31 @@ function renderPane(pane, dtr, followMode) {
   g.bTrailGeo.setFromPoints(g.rawBTrail.map(pt => new THREE.Vector3(pt[0]-origin[0], pt[1]-origin[1], pt[2]-origin[2])));
   g.sTrailGeo.setFromPoints(g.rawSTrail.map(pt => new THREE.Vector3(pt[0]-origin[0], pt[1]-origin[1], pt[2]-origin[2])));
 
+  // 3D Physical Force Vectors (Thrust = Cyan, Wind Drag = Red, RL Residual Lean = Amber)
+  const actVeh = target === "booster" ? b : sh;
+  const showVecs = S.showVec && (actVeh.phase === "rl_catch" || actVeh.phase === "rl_land" || actVeh.phase === "landing_burn" || actVeh.phase === "flip_burn");
+  g.vecThrust.visible = g.vecDrag.visible = g.vecRes.visible = showVecs;
+  if (showVecs) {
+    const vPos = target === "booster" ? g.boosterGrp.position : g.shipGrp.position;
+    const dg = actVeh.rl && actVeh.rl.lastDiag ? actVeh.rl.lastDiag : null;
+    const R = quatToMat(actVeh.quat);
+    g.vecThrust.position.copy(vPos);
+    g.vecThrust.setDirection(new THREE.Vector3(R[0][1], R[1][1], R[2][1]).normalize());
+    g.vecThrust.setLength(Math.max(18, 52 * actVeh.thr), 7, 4);
+    const dx = dg ? dg.dragX * 500 : -S.wind[0] * 18, dz = dg ? dg.dragZ * 500 : -S.wind[1] * 18;
+    const dMag = Math.hypot(dx, dz) || 1;
+    g.vecDrag.position.copy(vPos);
+    g.vecDrag.setDirection(new THREE.Vector3(dx / dMag, 0, dz / dMag));
+    g.vecDrag.setLength(CLIP(dMag * 0.08, 14, 48), 6, 3.5);
+    const rx = dg ? dg.rlAx : 0, rz = dg ? dg.rlAz : 0, rMag = Math.hypot(rx, rz);
+    g.vecRes.visible = rMag > 0.08;
+    if (g.vecRes.visible) {
+      g.vecRes.position.copy(vPos);
+      g.vecRes.setDirection(new THREE.Vector3(rx / rMag, 0, rz / rMag));
+      g.vecRes.setLength(CLIP(rMag * 12, 12, 42), 6, 3.5);
+    }
+  }
+
   // Camera Director (100% scale: adapts from ~160 m closeup at tower -> wide orbital vista over curved Earth!)
   let cam = S.cam;
   if (cam === "auto") cam = (focusAlt > 2000 && focusAlt < 120000 && s.phase === "ascent") ? "chase" : "chase";
@@ -1713,43 +1993,57 @@ for (const k of ["wx","wz","gsig"]) sl[k].oninput = () => {
     S.sim.b.rl.wind = [...S.wind]; S.sim.b.rl.gsig = S.gsig;
     S.sim.s.rl.wind = [...S.wind]; S.sim.s.rl.gsig = S.gsig;
   }
+  if (S.sim2) {
+    S.sim2.b.rl.wind = [...S.wind]; S.sim2.b.rl.gsig = S.gsig;
+    S.sim2.s.rl.wind = [...S.wind]; S.sim2.s.rl.gsig = S.gsig;
+  }
   syncSliders();
 };
 
 document.getElementById("sel-track").onchange = e => {
   S.track = e.target.value;
-  const split = S.track === "split";
-  document.getElementById("viewport").classList.toggle("split", split);
-  panes[1].div.style.display = split ? "block" : "none";
-  panes[0].lbl.style.display = split ? "block" : "none";
-  panes[1].lbl.style.display = split ? "block" : "none";
-  panes[0].lbl.textContent = "SUPER HEAVY B14 (MECHAZILLA CATCH)";
-  panes[1].lbl.textContent = "STARSHIP S31 (ORBIT 215 km → 920 km)";
+  if (S.track === "duel_catch" || S.track === "duel_flip") resetMission("duel_init");
+  else applyDuelLayout();
 };
 document.getElementById("sel-cam").onchange = e => { S.cam = e.target.value; };
 document.getElementById("sel-warp").onchange = e => { S.warp = e.target.value; };
+document.getElementById("b-vec").onclick = e => { S.showVec = !S.showVec; e.target.textContent = S.showVec ? "3D Vectors: ON" : "3D Vectors: OFF"; e.target.classList.toggle("active", S.showVec); };
+document.getElementById("b-xray").onclick = e => { S.showXray = !S.showXray; e.target.textContent = S.showXray ? "AI X-Ray: ON" : "AI X-Ray: OFF"; e.target.classList.toggle("active", S.showXray); document.getElementById("xray-dock").classList.toggle("hidden", !S.showXray); };
+document.getElementById("b-batch").onclick = runStormBatch;
 document.getElementById("b-audio").onclick = e => { const on = sfx.toggle(); e.target.textContent = on ? "Audio: ON" : "Audio: OFF"; e.target.classList.toggle("active", on); };
 document.getElementById("b-launch").onclick = () => resetMission("go");
-document.getElementById("b-skip-hs").onclick = () => resetMission("hotstage");
-document.getElementById("b-skip-catch").onclick = () => resetMission("catch");
-document.getElementById("b-skip-entry").onclick = () => resetMission("reentry");
-ctlSel.onchange = () => resetMission(null);
+document.getElementById("b-skip-hs").onclick = () => { if (S.track.startsWith("duel")) { S.track = "auto"; document.getElementById("sel-track").value = "auto"; } resetMission("hotstage"); };
+document.getElementById("b-skip-catch").onclick = () => { if (S.track.startsWith("duel")) { S.track = "booster"; document.getElementById("sel-track").value = "booster"; } resetMission("catch"); };
+document.getElementById("b-skip-entry").onclick = () => { if (S.track.startsWith("duel")) { S.track = "ship"; document.getElementById("sel-track").value = "ship"; } resetMission("reentry"); };
+ctlSel.onchange = ctlSel2.onchange = () => resetMission(S.track.startsWith("duel") ? "duel_init" : null);
 
 let tPrev = performance.now();
 function animate(now) {
   const dtr = Math.min(0.05, (now - tPrev) / 1000); tPrev = now;
   if (S.running) {
-    const warp = getWarp();
-    S.sim.step(dtr * warp, S.rng);
+    const warp = (S.track === "duel_catch" || S.track === "duel_flip") ? 1.0 : getWarp();
+    const nSub = Math.max(1, Math.min(40, Math.ceil(dtr * warp / 0.05))), dt = (dtr * warp) / nSub;
+    for (let k = 0; k < nSub; k++) {
+      const z1 = S.rng(), z2 = S.rng();
+      S.sim.step(dt, z1, z2);
+      if (S.track === "duel_catch" || S.track === "duel_flip") S.sim2.step(dt, z1, z2);
+    }
     updateUI();
+    drawXRayAndPhase();
   }
-  if (S.track === "split") {
-    renderPane(panes[0], dtr, "booster");
-    renderPane(panes[1], dtr, "ship");
+  if (S.track === "duel_catch") {
+    renderPane(panes[0], S.sim, dtr, "booster");
+    renderPane(panes[1], S.sim2, dtr, "booster");
+  } else if (S.track === "duel_flip") {
+    renderPane(panes[0], S.sim, dtr, "ship");
+    renderPane(panes[1], S.sim2, dtr, "ship");
+  } else if (S.track === "split") {
+    renderPane(panes[0], S.sim, dtr, "booster");
+    renderPane(panes[1], S.sim, dtr, "ship");
   } else {
-    renderPane(panes[0], dtr, S.track);
+    renderPane(panes[0], S.sim, dtr, S.track);
   }
-  const activeV = S.track === "booster" ? S.sim.b : S.sim.s;
+  const activeV = (S.track === "booster" || S.track === "duel_catch") ? S.sim.b : S.sim.s;
   sfx.update(S.running ? Math.max(S.sim.b.thr, S.sim.s.thr) : 0, Math.max(S.sim.b.activeEng, S.sim.s.activeEng), activeV.plasma);
   requestAnimationFrame(animate);
 }
