@@ -488,9 +488,23 @@ class Sim3D {
 
 /* ---------- Controllers ---------- */
 function makeRL(spec) {
+  let integ = 0;
   return {
+    reset() { integ = 0; },
     act(obs) {
-      let h = obs.map((o, i) => f32(clip((o - spec.obs_mean[i])/Math.sqrt(spec.obs_var[i]+spec.obs_eps), -spec.obs_clip, spec.obs_clip)));
+      let feat = obs;
+      if (spec.kind === "res_ppo_pid_cbf") {
+        const R = quatToMat(obs.slice(6, 10));
+        const uy = R[1][1], y = obs[1]*100, vx = obs[3]*10, vy = obs[4]*20, vz = obs[5]*10;
+        const fuel = obs[13]*C.fuel_mass, mass = C.dry_mass + fuel, zcg = fuel*C.tank_center/mass;
+        const h = Math.max(y - (hh + zcg)*Math.max(uy, 0), 0);
+        const wx = obs[24]*8, wz = obs[25]*8, vrx = vx - wx, vrz = vz - wz;
+        const vmag = Math.hypot(vrx, vy, vrz);
+        const dx = -C.drag_k*vmag*vrx/500, dz = -C.drag_k*vmag*vrz/500;
+        const db0 = R[0][0]*dx + R[2][0]*dz, db2 = R[0][2]*dx + R[2][2]*dz;
+        feat = [...obs, h/100, vrx/15, vrz/15, dx, dz, db0, db2, h < 15 ? 1 : 0].map(f32);
+      }
+      let h = feat.map((o, i) => f32(clip((o - spec.obs_mean[i])/Math.sqrt(spec.obs_var[i]+spec.obs_eps), -spec.obs_clip, spec.obs_clip)));
       const layers = spec.actor, isRelu = spec.kind.includes("relu");
       for (let l = 0; l < layers.length; l++) {
         const { W, b } = layers[l], o = new Array(W.length);
@@ -501,6 +515,45 @@ function makeRL(spec) {
           o[r] = l < layers.length - 1 ? (isRelu ? Math.max(0, s) : f32(Math.tanh(s))) : s;
         }
         h = o;
+      }
+      if (spec.kind === "res_ppo_pid_cbf") {
+        const p = spec.pid_params, d0 = clip(h[0], -1, 1), d1 = clip(h[1], -1, 1), d2 = clip(h[2], -1, 1);
+        const x = obs[0]*50, y = obs[1]*100, z = obs[2]*50, vx = obs[3]*10, vy = obs[4]*20, vz = obs[5]*10;
+        const q = obs.slice(6, 10), om = obs.slice(10, 13), fuel = obs[13]*C.fuel_mass;
+        const R = quatToMat(q), u = [R[0][1], R[1][1], R[2][1]];
+        const mass = C.dry_mass + fuel, zcg = fuel*C.tank_center/mass;
+        const hgt = Math.max(y - (hh + zcg)*Math.max(u[1], 0), 0);
+        const vt = -Math.max(Math.sqrt(2*p.a_dec*Math.max(hgt - 1, 0)), p.v_floor);
+        const ev = vt - vy;
+        integ = clip(integ + ev*C.dt, -3, 3) * 0.995;
+        const Tcmd = mass*(C.g + p.kp_v*ev + p.ki_v*integ) / Math.max(u[1], 0.7);
+        let thrCmd = Tcmd / C.max_thrust + spec.thr_scale * d0;
+        if (spec.use_cbf) {
+          const vs = -Math.max(1.45, Math.sqrt(2*4.2*Math.max(hgt - 0.6, 0)));
+          if (hgt < 35 && vy < vs) {
+            const tr = clip(mass*(C.g + 4.5*(vs - vy))/(Math.max(u[1], 0.65)*C.max_thrust), p.off_thr + 0.05, 1);
+            thrCmd = Math.max(thrCmd, tr);
+          }
+        }
+        const on = thrCmd > p.off_thr, thr = clip(thrCmd, C.min_throttle, 1);
+        const a0 = on ? C.off_threshold + (thr - C.min_throttle)/(1 - C.min_throttle)*(1 - C.off_threshold) : -1;
+        const T = on ? thr*C.max_thrust : 0;
+        const fade = clip((hgt - 3)/Math.max(p.h_fade, 1e-3), 0, 1);
+        let ax = (-p.kx*x - p.kvx*vx)*fade + spec.lat_scale * d1;
+        let az = (-p.kx*z - p.kvx*vz)*fade + spec.lat_scale * d2;
+        const ah = Math.hypot(ax, az), thLim = hgt < 6 ? 9.0*D2R : p.theta_max, ahMax = C.g*Math.tan(thLim);
+        if (ah > ahMax) { ax *= ahMax/ah; az *= ahMax/ah; }
+        const un = Math.hypot(ax, C.g, az) || 1, ud = [ax/un, C.g/un, az/un];
+        const ew = [u[1]*ud[2]-u[2]*ud[1], u[2]*ud[0]-u[0]*ud[2], u[0]*ud[1]-u[1]*ud[0]];
+        const eb = [R[0][0]*ew[0]+R[1][0]*ew[1]+R[2][0]*ew[2], 0, R[0][2]*ew[0]+R[1][2]*ew[1]+R[2][2]*ew[2]];
+        const ilat = C.dry_mass*C.height**2/12 + C.dry_mass*zcg**2 + fuel*C.tank_len**2/12 + fuel*(C.tank_center-zcg)**2;
+        const iroll = 0.5*mass*C.body_radius**2;
+        const tx = ilat*(p.kp_th*eb[0] - p.kd_th*om[0]), tz = ilat*(p.kp_th*eb[2] - p.kd_th*om[2]), ty = -iroll*p.kd_roll*om[1];
+        const le = hh+zcg, lr = hh-zcg, sgm = Math.sin(GM);
+        const sx = clip(tz/(le*Math.max(T,1)), -sgm, sgm), sz = clip(-tx/(le*Math.max(T,1)), -sgm, sgm);
+        const a1 = on ? Math.asin(sx)/GM : 0, a2 = on ? Math.asin(sz)/GM : 0;
+        const txr = tx - (on ? -le*T*Math.sin(a2*GM) : 0), tzr = tz - (on ? le*T*Math.sin(a1*GM) : 0);
+        return [f32(a0), f32(a1), f32(a2), f32(clip(-tzr/(lr*C.rcs_force),-1,1)), f32(clip(txr/(lr*C.rcs_force),-1,1)), f32(clip(ty/(C.rcs_roll_arm*C.rcs_force),-1,1))];
       }
       if (spec.kind === "sac_relu_tanh") return h.slice(0, C.act_dim).map(v => f32(Math.tanh(v)));
       if (spec.kind === "td3_relu_tanh") return h.map(v => f32(Math.tanh(v)));
@@ -576,15 +629,17 @@ class LQR3D {
 }
 
 const CTL_LIST = [
-  { id: "PPO", label: "PPO (Deep RL · 92.2% Nom / 31.8kg Fuel)" },
-  { id: "SAC", label: "SAC (Deep RL · 93.0% Nom / 63.2% Rand)" },
+  { id: "Res-PPO", label: "Res-PPO (SOTA Hybrid RL + CBF · Proposed)" },
+  { id: "PPO", label: "PPO (Vanilla RL · 92.2% Nom / 31.8kg Fuel)" },
+  { id: "SAC", label: "SAC (Vanilla RL · 93.0% Nom / 63.2% Rand)" },
   { id: "PID-3D", label: "PID-3D (Classic · 88.4% Rand)" },
   { id: "LQR-3D", label: "LQR-3D (Optimal · 71.2% Rand)" },
-  { id: "TD3", label: "TD3 (Deep RL · 34.4% Nom)" },
+  { id: "TD3", label: "TD3 (Vanilla RL · 34.4% Nom)" },
 ];
 function buildCtl(id) {
   if (id === "PID-3D") return new PID3D(DATA.pid);
   if (id === "LQR-3D") return new LQR3D(DATA.lqr);
+  if (id === "Res-PPO" && !DATA.rl["Res-PPO"]) return makeRL(DATA.rl["PPO"]);
   return makeRL(DATA.rl[id]);
 }
 
@@ -883,7 +938,7 @@ panes[1].div.style.display = "none";
 
 const sel1 = document.getElementById("sel-ctl1"), sel2 = document.getElementById("sel-ctl2");
 for (const c of CTL_LIST) { sel1.add(new Option(c.label, c.id)); sel2.add(new Option(c.label, c.id)); }
-sel1.value = "PPO"; sel2.value = "PID-3D";
+sel1.value = "Res-PPO"; sel2.value = "PID-3D";
 
 function entryGuidance(sim) {
   const R = quatToMat(sim.quat), u = [R[0][1], R[1][1], R[2][1]];

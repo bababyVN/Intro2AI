@@ -16,7 +16,7 @@ import torch.nn.functional as F
 from rocket3d.config import Rocket3DConfig, RANDOMIZED_RANGE, NOMINAL_RANGE
 from rocket3d.env3d import VecRocket3D, LANDED
 from rocket3d.controllers import PID3DController, LQR3DController, DEFAULT_PID_PARAMS
-from rocket3d.agents import PPOAgent, A2CAgent, SACAgent, TD3Agent, ReplayBuffer
+from rocket3d.agents import PPOAgent, A2CAgent, SACAgent, TD3Agent, ResidualPPOAgent, ReplayBuffer
 from rocket3d.eval_utils import evaluate_controller, evaluate_wind_sweep, generate_plots
 
 
@@ -298,9 +298,171 @@ def train_off_policy_anchored(
     return agent, curve, time.time() - t0
 
 
+def train_residual_ppo(
+    cfg: Rocket3DConfig,
+    device: torch.device,
+    pid_params: dict | None = None,
+    total_steps: int = 737_280,
+    seed: int = 105,
+    n_envs: int = 128,
+    rollout_steps: int = 64,
+):
+    """Train Safe Guidance-Residual PPO with OU-Correlated Exploration + Critic Prefit + CBF."""
+    env = VecRocket3D(n_envs=n_envs, cfg=cfg, mode="randomized", seed=seed)
+    agent = ResidualPPOAgent(
+        cfg.obs_dim, cfg.act_dim, device, cfg=cfg, pid_params=pid_params, hidden=(128, 128), lr=1.5e-4, thr_scale=0.55, lat_scale=3.0, n_envs=n_envs
+    )
+    agent.clip_eps = 0.12
+    feat_dim = agent.FEAT_DIM
+    res_dim = agent.RES_ACT_DIM
+
+    obs = env.get_obs()
+    ep_rets = np.zeros(n_envs, dtype=np.float64)
+    hist_ret = deque(maxlen=400)
+    curve = {"steps": [], "return": [], "success": []}
+
+    obs_buf = torch.zeros((rollout_steps, n_envs, feat_dim), dtype=torch.float32, device=device)
+    act_buf = torch.zeros((rollout_steps, n_envs, res_dim), dtype=torch.float32, device=device)
+    logp_buf = torch.zeros((rollout_steps, n_envs), dtype=torch.float32, device=device)
+    rew_buf = torch.zeros((rollout_steps, n_envs), dtype=torch.float32, device=device)
+    done_buf = torch.zeros((rollout_steps, n_envs), dtype=torch.float32, device=device)
+    val_buf = torch.zeros((rollout_steps, n_envs), dtype=torch.float32, device=device)
+
+    steps_per_iter = n_envs * rollout_steps
+    n_iters = max(1, total_steps // steps_per_iter)
+    log_every = max(1, n_iters // 18)
+    t0 = time.time()
+
+    # Phase 1: Warmup physics feature normalization on baseline rollouts
+    zeros_d = np.zeros((n_envs, res_dim), dtype=np.float32)
+    for _ in range(30):
+        agent.obs_rms.update(agent.extract_features(obs))
+        obs, _, done, _ = env.step(agent.combine_action(obs, zeros_d))
+        if np.any(done):
+            agent.reset(done)
+
+    # Phase 2: Pre-fit Critic V(s) before first Actor update
+    for _ in range(4):
+        for t in range(rollout_steps):
+            f = agent.extract_features(obs)
+            obs_buf[t] = torch.as_tensor(agent.obs_rms.normalize(f), dtype=torch.float32, device=device)
+            nobs, rew, done, _ = env.step(agent.combine_action(obs, zeros_d))
+            rew_buf[t] = torch.as_tensor(rew * agent.reward_scale, dtype=torch.float32, device=device)
+            done_buf[t] = torch.as_tensor(done.astype(np.float32), dtype=torch.float32, device=device)
+            if np.any(done):
+                agent.reset(done)
+            obs = nobs
+        with torch.no_grad():
+            nx = torch.as_tensor(agent.obs_rms.normalize(agent.extract_features(obs)), dtype=torch.float32, device=device)
+            nv = agent.net.get_value(nx)
+            vb = torch.stack([agent.net.get_value(obs_buf[t]) for t in range(rollout_steps)])
+            ret = torch.zeros_like(rew_buf)
+            gae = torch.zeros(n_envs, device=device)
+            for t in reversed(range(rollout_steps)):
+                nt = 1.0 - done_buf[t]
+                nxt = nv if t == rollout_steps - 1 else vb[t + 1]
+                gae = rew_buf[t] + agent.gamma * nxt * nt - vb[t] + agent.gamma * agent.gae_lambda * nt * gae
+                ret[t] = gae + vb[t]
+        bo = obs_buf.reshape(-1, feat_dim)
+        br = ret.reshape(-1)
+        for _ in range(6):
+            perm = torch.randperm(bo.shape[0], device=device)
+            for st in range(0, bo.shape[0], 2048):
+                idx = perm[st : st + 2048]
+                vl = F.mse_loss(agent.net.get_value(bo[idx]), br[idx])
+                agent.optimizer.zero_grad()
+                vl.backward()
+                agent.optimizer.step()
+
+    # Freeze obs_rms during PPO updates for stationary value/policy representations
+    saved_rms = agent.obs_rms.state_dict()
+    agent.obs_rms.update = lambda x: None  # type: ignore[method-assign]
+
+    ev0 = evaluate_controller(agent, cfg, "randomized", 9009, n_episodes=200, n_envs=50, record_trajs=0)
+    best_snap = agent.get_snapshot()
+    best_sc = ev0["success_rate"] * 12.0 - ev0["fuel_mean"] * 0.25 - ev0["pad_error_mean"] * 0.2
+    curve["steps"].append(0)
+    curve["return"].append(0.0)
+    curve["success"].append(ev0["success_rate"])
+    print(f"[{agent.name}] init step=0 val_rand(9009)={ev0['success_rate']:.1f}% fuel={ev0['fuel_mean']:.1f}kg", flush=True)
+
+    # Ornstein-Uhlenbeck temporally correlated exploration pushes smoothly through ~1 Hz body inertia
+    ou_rng = np.random.default_rng(seed)
+    ou_eps = np.zeros((n_envs, res_dim), dtype=np.float32)
+    rho = 0.88
+    sigma_sc = float(np.sqrt(1.0 - rho * rho))
+
+    agent.integ = np.zeros(n_envs, dtype=np.float64)
+    for it in range(1, n_iters + 1):
+        progress = it / n_iters
+        for t in range(rollout_steps):
+            feat = agent.extract_features(obs)
+            x = torch.as_tensor(agent.obs_rms.normalize(feat), dtype=torch.float32, device=device)
+            with torch.no_grad():
+                mu = agent.net.actor(x)
+                std = torch.exp(torch.clamp(agent.net.log_std, -2.5, -1.8)).expand_as(mu)
+                val = agent.net.get_value(x)
+                ou_eps = rho * ou_eps + sigma_sc * ou_rng.standard_normal((n_envs, res_dim)).astype(np.float32)
+                raw_delta = mu + std * torch.as_tensor(ou_eps, dtype=torch.float32, device=device)
+                logp = torch.distributions.Normal(mu, std).log_prob(raw_delta).sum(-1)
+            obs_buf[t] = x
+            act_buf[t] = raw_delta
+            logp_buf[t] = logp
+            val_buf[t] = val
+
+            comb = agent.combine_action(obs, raw_delta.cpu().numpy())
+            next_obs, rew, done, infos = env.step(comb)
+            ep_rets += rew
+            rt = rew.copy()
+            h_now = np.maximum(next_obs[:, 1] * 100.0 - 3.5, 0.0)
+            vh_now = np.hypot(next_obs[:, 3] * 10.0, next_obs[:, 5] * 10.0)
+            rt -= np.where(h_now < 14.0, 0.80 * vh_now, 0.0)
+            for info in infos:
+                idx = info["env_idx"]
+                hist_ret.append(float(ep_rets[idx]))
+                ep_rets[idx] = 0.0
+                if info["outcome"] != LANDED and info["side"]:
+                    rt[idx] -= 140.0 * max(info["vh"] - 0.85, 0.0)
+
+            rew_buf[t] = torch.as_tensor(rt * agent.reward_scale, dtype=torch.float32, device=device)
+            done_buf[t] = torch.as_tensor(done.astype(np.float32), dtype=torch.float32, device=device)
+            if np.any(done):
+                agent.reset(done)
+                ou_eps[done] = 0.0
+            obs = next_obs
+
+        stats = agent.update(obs_buf, act_buf, logp_buf, rew_buf, done_buf, val_buf, agent.extract_features(obs), progress)
+        with torch.no_grad():
+            agent.net.log_std.clamp_(-2.5, -1.8)
+        cur_steps = it * steps_per_iter
+        if it % log_every == 0 or it == n_iters:
+            ev = evaluate_controller(agent, cfg, "randomized", 9009, n_episodes=200, n_envs=50, record_trajs=0)
+            agent.integ = np.zeros(n_envs, dtype=np.float64)
+            mr = float(np.mean(hist_ret)) if hist_ret else 0.0
+            curve["steps"].append(cur_steps)
+            curve["return"].append(mr)
+            curve["success"].append(ev["success_rate"])
+            sc = ev["success_rate"] * 12.0 - ev["fuel_mean"] * 0.25 - ev["pad_error_mean"] * 0.2
+            if sc >= best_sc:
+                best_sc = sc
+                best_snap = agent.get_snapshot()
+            print(
+                f"[{agent.name}] step={cur_steps:>9,d}/{total_steps:,d} ret={mr:6.1f} val_rand={ev['success_rate']:5.1f}% "
+                f"fuel={ev['fuel_mean']:4.1f}kg pg={stats['pg_loss']:.4f} t={time.time()-t0:.1f}s",
+                flush=True,
+            )
+
+    agent.obs_rms.load_state_dict(saved_rms)
+    agent.load_snapshot(best_snap)
+    agent.integ = np.zeros(50, dtype=np.float64)
+    return agent, curve, time.time() - t0
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--quick", action="store_true", help="Fast smoke test")
+    parser.add_argument("--only-res-ppo", action="store_true", help="Train Res-PPO and merge into existing outputs")
+    parser.add_argument("--res-steps", type=int, default=737_280, help="Environment steps for Res-PPO")
     parser.add_argument("--out-dir", type=str, default="outputs")
     args = parser.parse_args()
 
@@ -312,6 +474,55 @@ def main():
     np.random.seed(42)
 
     cfg = Rocket3DConfig()
+
+    if args.only_res_ppo:
+        res_path = os.path.join(args.out_dir, "results_3d.json")
+        cur_path = os.path.join(args.out_dir, "curves_3d.json")
+        pol_path = os.path.join(args.out_dir, "policies_3d.json")
+        with open(res_path, "r", encoding="utf-8") as f:
+            results = json.load(f)
+        with open(cur_path, "r", encoding="utf-8") as f:
+            curves = json.load(f)
+        with open(pol_path, "r", encoding="utf-8") as f:
+            policies_export = json.load(f)
+
+        # Clean up any prior Res-SAC attempt before storing Res-PPO
+        for d in (results.get("nominal", {}), results.get("randomized", {}), results.get("train_times_sec", {}), results.get("wind_sweep", {}), curves, policies_export.get("rl", {})):
+            d.pop("Res-SAC", None)
+
+        eval_eps = 40 if args.quick else 500
+        sweep_eps = 20 if args.quick else 100
+        steps = 65_536 if args.quick else args.res_steps
+        res_agent, res_curve, res_time = train_residual_ppo(
+            cfg, device, pid_params=policies_export.get("pid"), total_steps=steps, seed=105
+        )
+        curves["Res-PPO"] = res_curve
+        results.setdefault("train_times_sec", {})["Res-PPO"] = res_time
+        policies_export["rl"]["Res-PPO"] = res_agent.export_policy()
+
+        for mode, seed in (("nominal", 1001), ("randomized", 2002)):
+            res = evaluate_controller(res_agent, cfg, mode=mode, seed=seed, n_episodes=eval_eps, n_envs=50, record_trajs=8)
+            results[mode]["Res-PPO"] = res
+            print(
+                f"Res-PPO  | {mode:10s} | succ={res['success_rate']:5.1f}% crash={res['crash_rate']:5.1f}% "
+                f"fuel={res['fuel_mean']:5.1f}+-{res['fuel_std']:4.1f}kg spd={res['touchdown_speed_mean']:4.2f}m/s "
+                f"err={res['pad_error_mean']:4.2f}m tilt={res['tilt_deg_mean']:4.2f}deg fail={res['fail_breakdown']}",
+                flush=True,
+            )
+
+        sweep_res = evaluate_wind_sweep({"Res-PPO": res_agent}, cfg, n_episodes=sweep_eps)
+        results.setdefault("wind_sweep", {})["Res-PPO"] = sweep_res["Res-PPO"]
+        print("Res-PPO wind_sweep:", dict(zip(sweep_res["Res-PPO"]["winds"], sweep_res["Res-PPO"]["success"])), flush=True)
+
+        with open(res_path, "w", encoding="utf-8") as f:
+            json.dump(results, f)
+        with open(cur_path, "w", encoding="utf-8") as f:
+            json.dump(curves, f)
+        with open(pol_path, "w", encoding="utf-8") as f:
+            json.dump(policies_export, f)
+        generate_plots(results, curves, os.path.join(args.out_dir, "plots"), wind_sweep=results.get("wind_sweep"))
+        print("Merged Res-PPO results, policies, and regenerated plots in", args.out_dir, flush=True)
+        return
 
     if args.quick:
         ppo_steps, a2c_steps, off_rl_steps = 65_536, 32_768, 10_000
@@ -346,7 +557,14 @@ def main():
     )
     agents["TD3"] = td3_agent
 
+    res_ppo_steps = 65_536 if args.quick else 737_280
+    res_agent, curves["Res-PPO"], train_times["Res-PPO"] = train_residual_ppo(
+        cfg, device, pid_params=pid_params, total_steps=res_ppo_steps, seed=105
+    )
+    agents["Res-PPO"] = res_agent
+
     controllers = {
+        "Res-PPO": res_agent,
         "PPO": ppo_agent,
         "SAC": sac_agent,
         "TD3": td3_agent,

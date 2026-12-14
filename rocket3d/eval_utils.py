@@ -103,6 +103,7 @@ def evaluate_controller(
 
 
 COLORS = {
+    "Res-PPO": "#0284C7",
     "PPO": "#0B2A5B",
     "SAC": "#059669",
     "TD3": "#D97706",
@@ -221,9 +222,11 @@ def generate_plots(results: dict, curves: dict, out_dir: str, wind_sweep: dict |
     fig.savefig(os.path.join(out_dir, "benchmark_bars_3d.png"))
     plt.close(fig)
 
-    # 3. 3D Trajectory comparison (Top RL vs PID-3D)
-    fig = plt.figure(figsize=(11, 4.8), dpi=200)
-    show_algos = [a for a in ("PPO", "SAC", "PID-3D") if a in results["randomized"]]
+    # 3. 3D Trajectory comparison (Top SOTA RL vs Vanilla RL vs PID-3D)
+    fig = plt.figure(figsize=(11.5, 4.8), dpi=200)
+    show_algos = [a for a in ("Res-PPO", "SAC", "PID-3D") if a in results["randomized"]]
+    if "Res-PPO" not in show_algos:
+        show_algos = [a for a in ("PPO", "SAC", "PID-3D") if a in results["randomized"]]
     for idx, name in enumerate(show_algos, start=1):
         ax = fig.add_subplot(1, len(show_algos), idx, projection="3d")
         trajs = results["randomized"][name]["trajectories"]
@@ -249,7 +252,9 @@ def generate_plots(results: dict, curves: dict, out_dir: str, wind_sweep: dict |
     plt.close(fig)
 
     # 4. Touchdown accuracy scatter (pad error vs speed) for up to 4 algos
-    sc_algos = [a for a in ("PPO", "SAC", "TD3", "PID-3D") if a in results["randomized"]]
+    sc_algos = [a for a in ("Res-PPO", "PPO", "SAC", "PID-3D") if a in results["randomized"]]
+    if "Res-PPO" not in sc_algos:
+        sc_algos = [a for a in ("PPO", "SAC", "TD3", "PID-3D") if a in results["randomized"]]
     fig, axes = plt.subplots(1, len(sc_algos), figsize=(3.2 * len(sc_algos), 3.6), dpi=200, sharey=True)
     if len(sc_algos) == 1:
         axes = [axes]

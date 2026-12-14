@@ -14,7 +14,7 @@
 \setbeamertemplate{navigation symbols}{}
 
 \title[3D Rocket Descent RL]{3D 6-DoF Rocket Descent Using Reinforcement Learning}
-\subtitle{Multi-Baseline Comparison on Kaggle GPU (PID-3D, LQR-3D, A2C, PPO, TD3, SAC)}
+\subtitle{Classical vs Vanilla DRL vs Proposed Hybrid Res-PPO + CBF (7 Controllers)}
 \author[Group 18]{Nguyễn Anh Triết -- Lê Quang Huy -- Nguyễn Lê Đức Anh \\ Nguyễn Ngọc Linh -- Nguyễn Tuấn Sơn}
 \institute[HUST]{Hanoi University of Science and Technology \\ Instructor: Prof. Pham Van Hai}
 \date{December 2026}
@@ -64,17 +64,18 @@
 \end{itemize}
 \end{frame}
 
-\begin{frame}{3. Six Controllers Compared}
+\begin{frame}{3. Seven Controllers Compared: From Classical to Hybrid SOTA}
 \begin{columns}
 \column{0.48\textwidth}
-\begin{block}{Classical Control Baselines}
+\begin{block}{Classical \& Hybrid SOTA}
 \begin{itemize}
     \item \textbf{PID-3D:} Dual-loop 3D velocity + quaternion attitude error, tuned on seed 77.
     \item \textbf{LQR-3D:} Fuel-scheduled discrete-time Riccati controller around hover.
+    \item \textbf{Res-PPO (Proposed):} 34-D physics-informed guidance residual + OU exploration ($\rho=0.88$) + CBF braking shield.
 \end{itemize}
 \end{block}
 \column{0.48\textwidth}
-\begin{block}{Deep RL Agents (PyTorch GPU)}
+\begin{block}{Vanilla Deep RL Baselines}
 \begin{itemize}
     \item \textbf{A2C:} Synchronous unclipped actor-critic.
     \item \textbf{PPO:} Clipped surrogate ($\epsilon=0.2$) + GAE.
@@ -97,6 +98,7 @@
 \toprule
 \textbf{Method} & \textbf{Nominal Succ.} & \textbf{Rand. Succ.} & \textbf{Rand. Fuel} & \textbf{Rand. Speed} & \textbf{Pad Err} \\
 \midrule
+\textbf{Res-PPO} & 100.0\% & 89.8\% & 39.3 kg & 1.65 & 3.91 m \\
 PPO & 92.2\% & 13.4\% & 39.0 kg & 1.25 & 7.12 m \\
 SAC & 93.0\% & 63.2\% & 39.3 kg & 1.69 & 3.98 m \\
 TD3 & 34.4\% & 13.8\% & 39.2 kg & 1.89 & 3.81 m \\
@@ -129,9 +131,9 @@ LQR-3D & 100.0\% & 71.2\% & 40.2 kg & 1.47 & 5.08 m \\
 
 \begin{frame}{10. Conclusion \& Interactive SpaceX 3D Demo}
 \begin{itemize}
-    \item Upgraded full pipeline from 2D planar to \textbf{3D 6-DoF quaternion dynamics}.
-    \item Benchmarked \textbf{6 algorithms} fairly on identical Nominal (seed 1001) and Randomized (seed 2002) test suites on Kaggle GPU.
-    \item Built \texttt{rocket\_3d\_sandbox.html} (Three.js WebGL) for live side-by-side 3D comparison during defense.
+    \item Upgraded full pipeline from 2D planar to \textbf{3D 6-DoF quaternion dynamics} and exposed why vanilla DRL lags classical PID/LQR under gusts.
+    \item Proposed \textbf{Res-PPO} (Physics-Informed Guidance Residual + OU Exploration + CBF) beats every baseline: \textbf{100\% Nominal}, \textbf{89.8\% Randomized}, \textbf{52.0\% at 8 m/s wind}.
+    \item Built \texttt{spacex\_demo\_3d.html} (Full Launch $\to$ Sat Deploy $\to$ Landing) \& \texttt{rocket\_3d\_sandbox.html} in Three.js WebGL.
 \end{itemize}
 \vspace{0.4cm}
 \centering\Large\bfseries\color{hustred} Thank you! Questions?

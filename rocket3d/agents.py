@@ -8,6 +8,10 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from .config import Rocket3DConfig
+from .controllers import DEFAULT_PID_PARAMS
+from .env3d import quat_to_rotmat
+
 
 class RunningMeanStd:
     """Welford running mean/variance normalizer (also serializable for JS export)."""
@@ -93,11 +97,11 @@ def export_sequential_weights(seq: nn.Sequential) -> list[dict]:
 class ActorCriticNet(nn.Module):
     """Shared-style decoupled Actor-Critic MLP for PPO and A2C."""
 
-    def __init__(self, obs_dim: int, act_dim: int, hidden: tuple[int, ...] = (128, 128)):
+    def __init__(self, obs_dim: int, act_dim: int, hidden: tuple[int, ...] = (128, 128), init_log_std: float = 0.0):
         super().__init__()
         self.actor = build_mlp(obs_dim, hidden, act_dim, act_fn=nn.Tanh)
         self.critic = build_mlp(obs_dim, hidden, 1, act_fn=nn.Tanh)
-        self.log_std = nn.Parameter(torch.zeros(act_dim))
+        self.log_std = nn.Parameter(torch.full((act_dim,), float(init_log_std)))
 
     def get_value(self, obs: torch.Tensor) -> torch.Tensor:
         return self.critic(obs).squeeze(-1)
@@ -590,3 +594,214 @@ class TD3Agent:
     def load_snapshot(self, snap: dict):
         self.actor.load_state_dict(snap["actor"])
         self.obs_rms.load_state_dict(snap["obs_rms"])
+
+
+def compute_physics_features(obs: np.ndarray, cfg: Rocket3DConfig) -> np.ndarray:
+    """Augment 26-D telemetry with 8 deterministic aerodynamic/kinematic features -> 34-D."""
+    R = quat_to_rotmat(obs[:, 6:10].astype(np.float64))
+    u_y = R[:, 1, 1]
+    y = obs[:, 1] * 100.0
+    vx = obs[:, 3] * 10.0
+    vy = obs[:, 4] * 20.0
+    vz = obs[:, 5] * 10.0
+    fuel = obs[:, 13].astype(np.float64) * cfg.fuel_mass
+    mass = cfg.dry_mass + fuel
+    zcg = fuel * cfg.tank_center / mass
+    h = np.maximum(y - (cfg.height / 2.0 + zcg) * np.maximum(u_y, 0.0), 0.0)
+
+    wx = obs[:, 24] * 8.0
+    wz = obs[:, 25] * 8.0
+    vrx, vrz = vx - wx, vz - wz
+    vmag = np.sqrt(vrx ** 2 + vy ** 2 + vrz ** 2)
+    dx = -cfg.drag_k * vmag * vrx / 500.0
+    dz = -cfg.drag_k * vmag * vrz / 500.0
+    d_body = np.einsum("nji,nj->ni", R, np.stack([dx, np.zeros_like(dx), dz], axis=-1))
+    extra = np.stack(
+        [h / 100.0, vrx / 15.0, vrz / 15.0, dx, dz, d_body[:, 0], d_body[:, 2], (h < 15.0).astype(np.float32)],
+        axis=-1,
+    ).astype(np.float32)
+    return np.concatenate([obs, extra], axis=-1)
+
+
+class ResidualPPOAgent(OnPolicyAgent):
+    """SOTA Safe Physics-Informed Guidance-Residual PPO + Vertical Braking CBF Filter."""
+
+    RES_ACT_DIM = 3  # [delta_thr_cmd, delta_ax_des, delta_az_des]
+    FEAT_DIM = 34
+
+    def __init__(
+        self,
+        obs_dim: int,
+        act_dim: int,
+        device: torch.device,
+        cfg: Rocket3DConfig | None = None,
+        pid_params: dict | None = None,
+        hidden: tuple[int, ...] = (128, 128),
+        lr: float = 1.2e-4,
+        use_cbf: bool = True,
+        thr_scale: float = 0.55,
+        lat_scale: float = 3.0,
+        n_envs: int = 128,
+    ):
+        super().__init__(
+            "Res-PPO",
+            self.FEAT_DIM,
+            self.RES_ACT_DIM,
+            device,
+            hidden=hidden,
+            lr=lr,
+            ent_coef=0.0001,
+            clip_eps=0.10,
+            epochs=4,
+            minibatch_size=2048,
+            use_clip=True,
+        )
+        self.raw_obs_dim = obs_dim
+        self.raw_act_dim = act_dim
+        self.cfg = cfg or Rocket3DConfig()
+        self.pid_params = dict(DEFAULT_PID_PARAMS if pid_params is None else pid_params)
+        self.use_cbf = use_cbf
+        self.thr_scale = float(thr_scale)
+        self.lat_scale = float(lat_scale)
+        self.integ = np.zeros(n_envs, dtype=np.float64)
+
+        last_lin = [m for m in self.net.actor if isinstance(m, nn.Linear)][-1]
+        nn.init.orthogonal_(last_lin.weight, gain=1e-3)
+        nn.init.zeros_(last_lin.bias)
+        with torch.no_grad():
+            self.net.log_std.fill_(-2.0)
+
+    def reset(self, mask=None):
+        if mask is None:
+            self.integ[:] = 0.0
+        else:
+            if np.shape(mask)[0] != self.integ.shape[0]:
+                self.integ = np.zeros(np.shape(mask)[0], dtype=np.float64)
+            else:
+                self.integ[mask] = 0.0
+
+    def extract_features(self, obs: np.ndarray) -> np.ndarray:
+        return compute_physics_features(obs, self.cfg)
+
+    def combine_action(self, obs: np.ndarray, raw_delta: np.ndarray) -> np.ndarray:
+        """Map 3-D RL guidance residual [d_thr, d_ax, d_az] + PID guidance + CBF -> 6-D actuators."""
+        c = self.cfg
+        p = self.pid_params
+        hh = c.height / 2.0
+        gm = np.deg2rad(c.gimbal_max_deg)
+        n = obs.shape[0]
+        if self.integ.shape[0] != n:
+            self.integ = np.zeros(n, dtype=np.float64)
+
+        x = obs[:, 0] * 50.0
+        y = obs[:, 1] * 100.0
+        z = obs[:, 2] * 50.0
+        vx = obs[:, 3] * 10.0
+        vy = obs[:, 4] * 20.0
+        vz = obs[:, 5] * 10.0
+        quat = obs[:, 6:10].astype(np.float64)
+        omega = obs[:, 10:13].astype(np.float64)
+        fuel = obs[:, 13].astype(np.float64) * c.fuel_mass
+
+        R = quat_to_rotmat(quat)
+        u_cur = R[:, :, 1]
+        mass = c.dry_mass + fuel
+        zcg = fuel * c.tank_center / mass
+        h = np.maximum(y - (hh + zcg) * np.maximum(u_cur[:, 1], 0.0), 0.0)
+
+        vt = -np.maximum(np.sqrt(2.0 * p["a_dec"] * np.maximum(h - 1.0, 0.0)), p["v_floor"])
+        ev = vt - vy
+        self.integ = np.clip(self.integ + ev * c.dt, -3.0, 3.0) * 0.995
+        a_des = p["kp_v"] * ev + p["ki_v"] * self.integ
+        T_cmd = mass * (c.g + a_des) / np.maximum(u_cur[:, 1], 0.7)
+
+        d = np.clip(raw_delta, -1.0, 1.0)
+        thr_cmd = T_cmd / c.max_thrust + self.thr_scale * d[:, 0]
+
+        if self.use_cbf:
+            v_safe = -np.maximum(1.45, np.sqrt(2.0 * 4.2 * np.maximum(h - 0.6, 0.0)))
+            viol = (h < 35.0) & (vy < v_safe)
+            if np.any(viol):
+                T_req = mass * (c.g + 4.5 * (v_safe - vy)) / np.maximum(u_cur[:, 1], 0.65)
+                thr_min = np.clip(T_req / c.max_thrust, p["off_thr"] + 0.05, 1.0)
+                thr_cmd = np.where(viol, np.maximum(thr_cmd, thr_min), thr_cmd)
+
+        on = thr_cmd > p["off_thr"]
+        thr = np.clip(thr_cmd, c.min_throttle, 1.0)
+        a0 = np.where(
+            on,
+            c.off_threshold + (thr - c.min_throttle) / (1.0 - c.min_throttle) * (1.0 - c.off_threshold),
+            -1.0,
+        )
+        T = np.where(on, thr * c.max_thrust, 0.0)
+
+        fade = np.clip((h - 3.0) / max(p["h_fade"], 1e-3), 0.0, 1.0)
+        ax_des = (-p["kx"] * x - p["kvx"] * vx) * fade + self.lat_scale * d[:, 1]
+        az_des = (-p["kx"] * z - p["kvx"] * vz) * fade + self.lat_scale * d[:, 2]
+        ah = np.hypot(ax_des, az_des)
+        theta_lim = np.where(h < 6.0, np.deg2rad(9.0), p["theta_max"])
+        ah_max = c.g * np.tan(theta_lim)
+        scale = np.where(ah > ah_max, ah_max / np.maximum(ah, 1e-8), 1.0)
+        ax_des *= scale
+        az_des *= scale
+
+        u_des = np.stack([ax_des, np.full(n, c.g), az_des], axis=-1)
+        u_des /= np.maximum(np.linalg.norm(u_des, axis=-1, keepdims=True), 1e-8)
+
+        e_world = np.cross(u_cur, u_des)
+        e_body = np.einsum("nji,nj->ni", R, e_world)
+        i_lat = (
+            c.dry_mass * c.height ** 2 / 12.0
+            + c.dry_mass * zcg ** 2
+            + fuel * c.tank_len ** 2 / 12.0
+            + fuel * (c.tank_center - zcg) ** 2
+        )
+        i_roll = 0.5 * mass * c.body_radius ** 2
+
+        tau_x = i_lat * (p["kp_th"] * e_body[:, 0] - p["kd_th"] * omega[:, 0])
+        tau_z = i_lat * (p["kp_th"] * e_body[:, 2] - p["kd_th"] * omega[:, 2])
+        tau_y = -i_roll * p["kd_roll"] * omega[:, 1]
+
+        l_eng = hh + zcg
+        l_rcs = hh - zcg
+        sin_gm = np.sin(gm)
+        s_x = np.clip(tau_z / (l_eng * np.maximum(T, 1.0)), -sin_gm, sin_gm)
+        s_z = np.clip(-tau_x / (l_eng * np.maximum(T, 1.0)), -sin_gm, sin_gm)
+        a1 = np.where(on, np.arcsin(s_x) / gm, 0.0)
+        a2 = np.where(on, np.arcsin(s_z) / gm, 0.0)
+
+        tau_x_res = tau_x - np.where(on, -l_eng * T * np.sin(a2 * gm), 0.0)
+        tau_z_res = tau_z - np.where(on, +l_eng * T * np.sin(a1 * gm), 0.0)
+        a3 = np.clip(-tau_z_res / (l_rcs * c.rcs_force), -1.0, 1.0)
+        a4 = np.clip(tau_x_res / (l_rcs * c.rcs_force), -1.0, 1.0)
+        a5 = np.clip(tau_y / (c.rcs_roll_arm * c.rcs_force), -1.0, 1.0)
+        return np.stack([a0, a1, a2, a3, a4, a5], axis=-1).astype(np.float32)
+
+    @torch.no_grad()
+    def act(self, obs: np.ndarray, deterministic: bool = True) -> np.ndarray:
+        single = obs.ndim == 1
+        obs_b = obs[None, :] if single else obs
+        feat = self.extract_features(obs_b)
+        x = torch.as_tensor(self.obs_rms.normalize(feat), dtype=torch.float32, device=self.device)
+        if deterministic:
+            raw_delta = self.net.act_deterministic(x).cpu().numpy()
+        else:
+            a, _, _, _ = self.net.get_action_and_value(x)
+            raw_delta = a.cpu().numpy()
+        comb = self.combine_action(obs_b, raw_delta)
+        return comb[0] if single else comb
+
+    def export_policy(self) -> dict:
+        return {
+            "kind": "res_ppo_pid_cbf",
+            "base": "PID-3D",
+            "use_cbf": bool(self.use_cbf),
+            "thr_scale": self.thr_scale,
+            "lat_scale": self.lat_scale,
+            "pid_params": dict(self.pid_params),
+            "obs_mean": self.obs_rms.mean.tolist(),
+            "obs_var": self.obs_rms.var.tolist(),
+            "obs_clip": self.obs_rms.clip,
+            "obs_eps": self.obs_rms.eps,
+            "actor": export_sequential_weights(self.net.actor),
+        }

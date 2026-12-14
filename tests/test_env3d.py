@@ -7,7 +7,7 @@ from gymnasium.utils.env_checker import check_env
 from rocket3d.config import Rocket3DConfig
 from rocket3d.env3d import VecRocket3D, RocketLanding3DEnv, LANDED, quat_to_rotmat
 from rocket3d.controllers import PID3DController, LQR3DController
-from rocket3d.agents import PPOAgent, A2CAgent, SACAgent, TD3Agent
+from rocket3d.agents import PPOAgent, A2CAgent, SACAgent, TD3Agent, ResidualPPOAgent
 
 
 def test_gymnasium_api_compliance():
@@ -59,9 +59,10 @@ def test_rl_agents_shapes_and_export():
     cfg = Rocket3DConfig()
     dev = torch.device("cpu")
     obs = np.zeros((4, cfg.obs_dim), dtype=np.float32)
-    for cls in (PPOAgent, A2CAgent, SACAgent, TD3Agent):
+    for cls in (PPOAgent, A2CAgent, SACAgent, TD3Agent, ResidualPPOAgent):
         ag = cls(cfg.obs_dim, cfg.act_dim, dev)
         act = ag.act(obs, deterministic=True)
         assert act.shape == (4, cfg.act_dim)
         exp = ag.export_policy()
-        assert "actor" in exp and len(exp["obs_mean"]) == cfg.obs_dim
+        expected_obs = ag.FEAT_DIM if hasattr(ag, "FEAT_DIM") else cfg.obs_dim
+        assert "actor" in exp and len(exp["obs_mean"]) == expected_obs
