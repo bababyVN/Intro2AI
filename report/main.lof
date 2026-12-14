@@ -1,0 +1,7 @@
+\contentsline {figure}{\numberline {1}{\ignorespaces Closed-loop 3D 6-DoF Markov Decision Process architecture.}}{8}{figure.1}%
+\contentsline {figure}{\numberline {2}{\ignorespaces Hierarchical architecture of the proposed \textbf {Res-PPO} hybrid controller.}}{12}{figure.2}%
+\contentsline {figure}{\numberline {3}{\ignorespaces Training convergence curves: mean episode return (left) and validation/rolling landing success rate (right).}}{14}{figure.3}%
+\contentsline {figure}{\numberline {4}{\ignorespaces Landing success rate and propellant consumption comparison under Nominal and Randomized 3D conditions.}}{15}{figure.4}%
+\contentsline {figure}{\numberline {5}{\ignorespaces Sample 3D descent trajectories under randomized wind gusts (green dot = safe touchdown, gray = crash).}}{15}{figure.5}%
+\contentsline {figure}{\numberline {6}{\ignorespaces Touchdown radial pad error vs.\ contact speed across 300 randomized test episodes (dashed lines mark $10\,\text {m}$ and $2.0\,\text {m/s}$ bounds).}}{16}{figure.6}%
+\contentsline {figure}{\numberline {7}{\ignorespaces Landing success rate across 0--12\,m/s 3D crosswinds (shaded region denotes out-of-distribution wind $>8\,\text {m/s}$).}}{17}{figure.7}%

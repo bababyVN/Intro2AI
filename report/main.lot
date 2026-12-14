@@ -1,0 +1,10 @@
+\contentsline {table}{\numberline {1}{\ignorespaces Architectural Comparison: 2D Planar Prototype vs.\ 3D 6-DoF Platform}}{4}{table.1}%
+\contentsline {table}{\numberline {2}{\ignorespaces Physical, Propulsive, and Landing Envelope Parameters (\texttt {Rocket3DConfig})}}{6}{table.2}%
+\contentsline {table}{\numberline {3}{\ignorespaces 26-Dimensional Observation Vector Specification ($\mathcal {S} \subset \mathbb {R}^{26}$)}}{8}{table.3}%
+\contentsline {table}{\numberline {4}{\ignorespaces Tuned Parameters for Dual-Loop PID-3D (Random Search on Seed~77)}}{9}{table.4}%
+\contentsline {table}{\numberline {5}{\ignorespaces Initial Condition Envelopes: Nominal (Seed~1001) vs.\ Randomized (Seed~2002)}}{13}{table.5}%
+\contentsline {table}{\numberline {6}{\ignorespaces Training Compute Budget (PyTorch CPU (Local) / Kaggle GPU Ready)}}{13}{table.6}%
+\contentsline {table}{\numberline {7}{\ignorespaces 3D Rocket Descent Benchmark (500 episodes per condition, fixed seeds 1001 and 2002)}}{14}{table.7}%
+\contentsline {table}{\numberline {8}{\ignorespaces Failure Mode Breakdown on Randomized 3D Condition (500 episodes, Seed~2002)}}{16}{table.8}%
+\contentsline {table}{\numberline {9}{\ignorespaces Crosswind Stress-Test Landing Success Rate (\%) Across $w \in [0, 12]\,\text {m/s}$ (100 Episodes / Level)}}{17}{table.9}%
+\contentsline {table}{\numberline {10}{\ignorespaces Group 18 Work Allocation}}{19}{table.10}%
