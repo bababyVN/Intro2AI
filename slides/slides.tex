@@ -3,145 +3,462 @@
 \usecolortheme{default}
 \usepackage[utf8]{inputenc}
 \usepackage[T5]{fontenc}
-\usepackage{booktabs,graphicx,amsmath}
+\usepackage{booktabs,graphicx,amsmath,amssymb,tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric}
 
 \definecolor{hustnavy}{HTML}{0B2A5B}
 \definecolor{hustred}{HTML}{C8102E}
+\definecolor{hustteal}{HTML}{0F766E}
+\definecolor{hustbg}{HTML}{F3F6FA}
 \setbeamercolor{palette primary}{bg=hustnavy,fg=white}
 \setbeamercolor{palette secondary}{bg=hustred,fg=white}
 \setbeamercolor{structure}{fg=hustnavy}
 \setbeamercolor{frametitle}{bg=hustnavy,fg=white}
+\setbeamercolor{block title}{bg=hustnavy,fg=white}
+\setbeamercolor{block body}{bg=hustbg,fg=black}
+\setbeamercolor{block title alerted}{bg=hustred,fg=white}
+\setbeamercolor{block title example}{bg=hustteal,fg=white}
 \setbeamertemplate{navigation symbols}{}
 
 \title[3D Rocket Descent RL]{3D 6-DoF Rocket Descent Using Reinforcement Learning}
-\subtitle{Classical vs Vanilla DRL vs Proposed Hybrid Res-PPO + CBF (7 Controllers)}
-\author[Group 18]{Nguyễn Anh Triết -- Lê Quang Huy -- Nguyễn Lê Đức Anh \\ Nguyễn Ngọc Linh -- Nguyễn Tuấn Sơn}
-\institute[HUST]{Hanoi University of Science and Technology \\ Instructor: Prof. Pham Van Hai}
-\date{December 2026}
+\subtitle{Classical Control vs.\ Vanilla Deep RL vs.\ Proposed Hybrid Res-PPO + CBF}
+\author[Group 18]{Nguyễn Anh Triết (202517064) \quad Lê Quang Huy (20235503) \quad Nguyễn Lê Đức Anh (20235472) \\ Nguyễn Ngọc Linh (20235520) \quad Nguyễn Tuấn Sơn (202416748)}
+\institute[HUST -- SoICT]{Hanoi University of Science and Technology (HUST) \\ Course: Introduction to Artificial Intelligence \quad|\quad Instructor: Prof.\ Pham Van Hai}
+\date[Dec 2026]{December 2026 \quad|\quad \texttt{github.com/bababyVN/Intro2AI}}
 
 \begin{document}
 
+% SLIDE 1: Title
 \begin{frame}
 \titlepage
 \end{frame}
 
-\begin{frame}{Agenda}
+% SLIDE 2: Agenda & Storyline
+\begin{frame}{Agenda \& Presentation Roadmap}
+\small
+\begin{columns}[T]
+\column{0.48\textwidth}
+\begin{block}{Part I: Problem \& Physics (Slides 3--6)}
 \begin{enumerate}
-    \item Problem Statement: Why 3D 6-DoF Vertical Landing?
-    \item 3D Physics Simulator \& MDP Formulation (26-D State, 6-D Action)
-    \item Six Controllers Compared: Classic Control vs. Deep RL
-    \item Experimental Setup (PyTorch CPU + Kaggle GPU)
-    \item Quantitative Results, Trajectories \& Failure Analysis
-    \item Interactive 3D WebGL Sandbox Demo \& Takeaways
+\setlength{\itemsep}{1pt}
+    \item Why Move from 2D to Full 3D 6-DoF?
+    \item Four Physical Challenges of Rocket Landing
+    \item \texttt{VecRocket3D} Simulator \& Flight Envelope
+    \item MDP Formulation: 26-D / 34-D State \& Reward
 \end{enumerate}
-\end{frame}
-
-\begin{frame}{1. Problem Statement: Moving from 2D to Full 3D 6-DoF}
-\begin{columns}
-\column{0.55\textwidth}
-\begin{itemize}
-    \item \textbf{Time-Varying Mass \& CoG:} Propellant burns down, shifting $z_{\text{cg}}(t)$ and inertia tensor $I(t)$.
-    \item \textbf{Bounded Actuators:} Main throttle $\in \{0\} \cup [40\%, 100\%]$, 2-axis gimbal $\pm 15^\circ$, 3-axis cold-gas RCS.
-    \item \textbf{3D Wind \& Gusts:} Crosswinds along both $X$ and $Z$ plus Ornstein--Uhlenbeck gusts induce coupled roll-pitch-yaw torque.
-\end{itemize}
-\column{0.42\textwidth}
-\begin{block}{Landing Success Criteria}
-\begin{itemize}
-    \item Pad radius: $\sqrt{x^2+z^2} < 10\,\text{m}$
-    \item Vertical speed: $|v_y| < 2.0\,\text{m/s}$
-    \item Lateral speed: $\sqrt{v_x^2+v_z^2} < 1.0\,\text{m/s}$
-    \item Tilt from vertical: $\theta < 10^\circ$
-\end{itemize}
 \end{block}
+\begin{block}{Part II: Methods (Slides 7--10)}
+\begin{enumerate}
+\setlength{\itemsep}{1pt}
+    \setcounter{enumi}{4}
+    \item Classical Control: \texttt{PID-3D} \& \texttt{LQR-3D}
+    \item Vanilla Deep RL: \texttt{A2C}, \texttt{PPO}, \texttt{TD3}, \texttt{SAC}
+    \item Proposed SOTA: \textbf{Res-PPO} (OU + 34-D + CBF + DR)
+\end{enumerate}
+\end{block}
+\column{0.48\textwidth}
+\begin{exampleblock}{Part III: Rigorous Experiments (Slides 11--18)}
+\begin{enumerate}
+\setlength{\itemsep}{1pt}
+    \setcounter{enumi}{7}
+    \item Fair Multi-Seed Evaluation Protocol (PyTorch CPU + Kaggle GPU)
+    \item Training Curves, Benchmark Tables \& 3D Paths
+    \item Touchdown Accuracy \& Failure Root-Cause
+    \item Wind Sweep (0--12\,m/s) \& Sim-to-Real Ablation
+\end{enumerate}
+\end{exampleblock}
+\begin{alertblock}{Part IV: Interactive Lab \& Conclusion (Slides 19--20)}
+\begin{enumerate}
+\setlength{\itemsep}{1pt}
+    \setcounter{enumi}{11}
+    \item 100\%-Scale Starship WebGL Lab \& AI X-Ray
+    \item Key Takeaways, Team Roles \& Future Work
+\end{enumerate}
+\end{alertblock}
 \end{columns}
 \end{frame}
 
-\begin{frame}{2. 3D Simulator \& MDP Design}
-\begin{itemize}
-    \item \textbf{State ($\mathbb{R}^{26}$):} $(x,y,z)$, $(v_x,v_y,v_z)$, unit quaternion $(q_w,q_x,q_y,q_z)$, angular rates $(\omega_x,\omega_y,\omega_z)$, fuel fraction, 4 leg sensors, 6 previous actions, $(w_x,w_z)$ wind.
-    \item \textbf{Action ($\mathbb{R}^6$):} $[\text{throttle}, \delta_x, \delta_z, \text{rcs}_x, \text{rcs}_z, \text{rcs}_{\text{roll}}]$.
-    \item \textbf{Shaped Reward:} $r_t = \Phi(s_{t+1}) - \Phi(s_t) - 0.35\,T_t - 0.05\,\|u_{\text{rcs}}\|_1 - 0.25 + r_{\text{term}}$, with $+250$ landed / $-100$ crash.
-\end{itemize}
-\end{frame}
-
-\begin{frame}{3. Seven Controllers Compared: From Classical to Hybrid SOTA}
-\begin{columns}
+% SLIDE 3: Problem Motivation 2D -> 3D
+\begin{frame}{1. Motivation: Why Upgrade from 2D to Full 3D 6-DoF?}
+\small
+\begin{columns}[T]
 \column{0.48\textwidth}
-\begin{block}{Classical \& Hybrid SOTA}
+\begin{block}{Mid-Term 2D Prototype (3-DoF)}
 \begin{itemize}
-    \item \textbf{PID-3D:} Dual-loop 3D velocity + quaternion attitude error, tuned on seed 77.
-    \item \textbf{LQR-3D:} Fuel-scheduled discrete-time Riccati controller around hover.
-    \item \textbf{Res-PPO (Proposed):} 34-D physics-informed guidance residual + OU exploration ($\rho=0.88$) + CBF braking shield.
+\setlength{\itemsep}{2pt}
+    \item Planar motion $(x, y, \theta)$ only — no roll/yaw.
+    \item No 3D crosswind or coupled gyroscopic torque.
+    \item Fixed center of gravity, tiny discrete thrust.
+    \item \textbf{Limitation:} Unrealistic; vanilla RL looks artificially easy.
 \end{itemize}
 \end{block}
 \column{0.48\textwidth}
-\begin{block}{Vanilla Deep RL Baselines}
+\begin{exampleblock}{Final 3D Rigid-Body Sim (6-DoF)}
 \begin{itemize}
-    \item \textbf{A2C:} Synchronous unclipped actor-critic.
-    \item \textbf{PPO:} Clipped surrogate ($\epsilon=0.2$) + GAE.
-    \item \textbf{TD3:} Twin Q-critics + delayed deterministic policy.
-    \item \textbf{SAC:} Max-entropy off-policy squashed Gaussian.
+\setlength{\itemsep}{2pt}
+    \item Full 3D position $\mathbf{p}$, velocity $\mathbf{v}$, quaternion $\mathbf{q}$, rates $\boldsymbol{\omega}$.
+    \item Propellant burn shifts $m(t)$, $z_{\text{cg}}(t)$, and inertia $\mathbf{I}(t)$.
+    \item Real wind field $(w_x, w_z)$ + OU turbulent gusts.
+    \item \textbf{Goal:} True aerospace-grade SpaceX testbed.
 \end{itemize}
-\end{block}
+\end{exampleblock}
 \end{columns}
-\end{frame}
-
-\begin{frame}{4. Training Convergence on Kaggle GPU}
+\vspace{0.12cm}
+\begin{alertblock}{Strict Safe Touchdown Envelope (All 4 Conditions Must Hold Simultaneously)}
 \centering
-\includegraphics[width=0.92\textwidth]{plots/training_curves_3d.png}
+Pad Radius $\sqrt{x^2+z^2} < 10\,\text{m}$ \quad|\quad Vertical Speed $|v_y| < 2.0\,\text{m/s}$ \quad|\quad Lateral Speed $\sqrt{v_x^2+v_z^2} < 1.0\,\text{m/s}$ \quad|\quad Tilt $\theta < 10^\circ$
+\end{alertblock}
 \end{frame}
 
-\begin{frame}{5. Quantitative Benchmark (500 Episodes / Condition)}
+% SLIDE 4: Why Is Rocket Landing Hard?
+\begin{frame}{2. Intuition: Four Reasons Rocket Landing Is Hard for AI}
+\begin{columns}[T]
+\column{0.48\textwidth}
+\begin{block}{1) Inverted Pendulum + Shifting CoG}
+Mass burns from $750\,\text{kg} \to 600\,\text{kg}$, shifting CoG upward; a tiny attitude error at touchdown topples the booster.
+\end{block}
+\begin{block}{2) Throttle Deadband Trap}
+Real engines cannot throttle down to 5\%: throttle is constrained to $\{0\} \cup [40\%, 100\%]$ — hoverslam timing is critical.
+\end{block}
+\column{0.48\textwidth}
+\begin{alertblock}{3) Actuator Lag \& Mass Uncertainty}
+A $50\,\text{ms}$ valve delay or $+20\%$ heavier payload causes fixed gains to oscillate or stall too fast near landing.
+\end{alertblock}
+\begin{exampleblock}{4) 3D Crosswinds \& Gusts}
+Horizontal gusts push the rocket laterally and induce roll-pitch coupling that vanilla RL struggles to explore safely.
+\end{exampleblock}
+\end{columns}
+\end{frame}
+
+% SLIDE 5: 3D Physics Simulator
+\begin{frame}{3. High-Fidelity 6-DoF Simulator (\texttt{VecRocket3D})}
+\begin{columns}[T]
+\column{0.54\textwidth}
+\begin{itemize}
+    \setlength{\itemsep}{6pt}
+    \item \textbf{Singularity-Free Rotation:} Unit quaternion $\mathbf{q} = [q_w, q_x, q_y, q_z]$ integrated via matrix exponential (no Euler Gimbal Lock).
+    \item \textbf{Physical Parameters:} $m_{\text{dry}} = 600\,\text{kg}$, $m_{\text{fuel}} = 150\,\text{kg}$, $T_{\max} = 20\,\text{kN}$, $I_{\text{sp}} \approx 306\,\text{s}$, $\Delta t = 0.05\,\text{s}$.
+    \item \textbf{Vectorized Speed:} Runs \textbf{1,024 parallel rockets} simultaneously in NumPy for fast GPU rollouts.
+    \item \textbf{Sim-to-Real Support:} Configurable FIFO actuator lag buffer, per-episode mass/thrust dispersion, and OU wind gusts.
+\end{itemize}
+\column{0.43\textwidth}
+\begin{block}{Verification Checks (\texttt{pytest})}
+\begin{itemize}
+    \item \texttt{check\_env} Gymnasium compliance
+    \item Quaternion norm $\|\mathbf{q}\|_2 = 1.0$
+    \item $\det(\mathbf{R}) = +1.0$ preserved
+    \item Fuel mass bounded in $[0, 150]\,\text{kg}$
+\end{itemize}
+\end{block}
+\begin{exampleblock}{Sim-to-Real Suite (Seed 4004)}
+$50\,\text{ms}$ lag (1 step) + $m_{\text{dry}} \in [0.80, 1.25]\times$ + $T_{\max} \in [0.88, 1.12]\times$
+\end{exampleblock}
+\end{columns}
+\end{frame}
+
+% SLIDE 6: MDP Design
+\begin{frame}{4. MDP Formulation: State, Action \& Shaped Reward}
+\small
+\begin{columns}[T]
+\column{0.48\textwidth}
+\begin{block}{Observation Space}
+\begin{itemize}
+\setlength{\itemsep}{2pt}
+    \item \textbf{Base Telemetry ($\mathbb{R}^{26}$):} position $(x,y,z)$, velocity $(v_x,v_y,v_z)$, $\mathbf{q}$, $\boldsymbol{\omega}$, fuel fraction, 4 leg contacts, 6 previous actions, $(w_x,w_z)$ wind.
+    \item \textbf{Aero Feature Lifting ($\mathbb{R}^{34}$ for Res-PPO):} +8 physics features (AGL height $h$, relative wind $\mathbf{v}-\mathbf{w}$, quadratic drag cues).
+\end{itemize}
+\end{block}
+\column{0.48\textwidth}
+\begin{block}{Continuous Action ($\mathbb{R}^6 \to [-1,1]^6$)}
+$[\text{throttle}, \delta_x, \delta_z, \text{rcs}_x, \text{rcs}_z, \text{rcs}_{\text{roll}}]$
+\begin{itemize}
+\setlength{\itemsep}{1pt}
+    \item 2-axis thrust vector gimbal ($\pm 15^\circ$)
+    \item 3-axis cold-gas RCS thrusters
+\end{itemize}
+\end{block}
+\begin{exampleblock}{Potential-Based Reward Shaping}
+$r_t = \Phi(s_{t+1}) - \Phi(s_t) - 0.35\,T_t - 0.05\,\|u_{\text{rcs}}\|_1 - 0.25 + r_{\text{term}}$\\
+($+250$ safe landing / $-100$ crash)
+\end{exampleblock}
+\end{columns}
+\end{frame}
+
+% SLIDE 7: Classical Baselines
+\begin{frame}{5. Classical Aerospace Baselines: \texttt{PID-3D} \& \texttt{LQR-3D}}
+\small
+\begin{columns}[T]
+\column{0.48\textwidth}
+\begin{block}{\texttt{PID-3D} (Dual-Loop Nonlinear Control)}
+\begin{itemize}
+\setlength{\itemsep}{2pt}
+    \item \textbf{Outer Loop:} Tracks pad center \& vertical glideslope $v_{y,\text{ref}}(h)$ $\to$ computes desired rocket tilt $\mathbf{q}_{\text{des}}$.
+    \item \textbf{Inner Loop:} Quaternion error PD drives gimbal $(\delta_x, \delta_z)$ \& RCS with anti-stall ground cutoff.
+    \item Parameters tuned on isolated seed 77.
+\end{itemize}
+\end{block}
+\column{0.48\textwidth}
+\begin{block}{\texttt{LQR-3D} (Gain-Scheduled Optimal)}
+\begin{itemize}
+\setlength{\itemsep}{2pt}
+    \item Linearizes 12-state error dynamics around hover at \textbf{11 propellant mass bins}.
+    \item Solves discrete algebraic Riccati equation offline for optimal gain matrices $K_k$.
+    \item Maps lateral force commands into small-angle gimbal \& RCS deflections.
+\end{itemize}
+\end{block}
+\end{columns}
+\vspace{0.06cm}
+\begin{alertblock}{Strength \& Blind Spot}
+\centering
+Classical control gets \textbf{100.0\%} in calm nominal air — but fixed gains degrade under strong gusts \& $50\,\text{ms}$ actuator lag.
+\end{alertblock}
+\end{frame}
+
+% SLIDE 8: Vanilla Deep RL Baselines
+\begin{frame}{6. Vanilla Deep RL Baselines: On-Policy vs.\ Off-Policy}
+\begin{columns}[T]
+\column{0.48\textwidth}
+\begin{block}{On-Policy: \texttt{A2C} \& \texttt{PPO}}
+\begin{itemize}
+    \item \textbf{\texttt{A2C} (Vanilla Actor-Critic):} Unclipped policy gradients suffer high variance in 6-DoF attitude control (\textbf{30.2\%} Nom / \textbf{0.0\%} Rand).
+    \item \textbf{\texttt{PPO} (Clipped Surrogate $\epsilon=0.2$ + GAE):} Stable in nominal air (\textbf{92.2\%}), but fails crosswinds (\textbf{13.4\%} Rand).
+\end{itemize}
+\end{block}
+\column{0.48\textwidth}
+\begin{block}{Off-Policy: \texttt{TD3} \& \texttt{SAC} (+ DAgger Warmstart)}
+\begin{itemize}
+    \item \textbf{\texttt{TD3} (Twin Critics + Delayed Actor):} Brittle under stochastic OU wind gusts (\textbf{13.8\%} Rand).
+    \item \textbf{\texttt{SAC} (Max-Entropy Stochastic Policy):} Best pure DRL baseline (\textbf{93.0\%} Nom / \textbf{63.2\%} Rand), still trails \texttt{PID-3D} (\textbf{88.4\%}).
+\end{itemize}
+\end{block}
+\end{columns}
+\vspace{0.25cm}
+\begin{alertblock}{Why Does Vanilla DRL Lose to Classical Control?}
+\centering
+From cold-start random weights, RL wastes millions of steps flipping upside-down — never reaching fine wind-trim near touchdown!
+\end{alertblock}
+\end{frame}
+
+% SLIDE 9: Proposed SOTA Res-PPO Overview
+\begin{frame}{7. Proposed SOTA Solution: Physics-Informed \textbf{Res-PPO + CBF}}
+\centering
+\begin{tikzpicture}[node distance=0.55cm and 0.65cm, box/.style={draw=hustnavy, fill=hustbg, rounded corners=4pt, thick, minimum height=1.25cm, text width=3.1cm, align=center, font=\small}]
+\node[box] (obs) {\textbf{34-D Aero State} \\ Telemetry + $h$, $\mathbf{v}_{\text{rel}}$, Drag};
+\node[box, right=of obs] (pid) {\textbf{Classical Prior} \\ $\mathbf{u}_{\text{PID}}(s_t)$ Safety Anchor};
+\node[box, below=0.55cm of pid, draw=hustteal] (ppo) {\textbf{OU Residual PPO} \\ $\Delta\mathbf{u}_{\theta}(s_t)$, $\rho=0.88$};
+\node[box, right=of pid, draw=hustred, fill=red!6] (cbf) {\textbf{Lag-Aware CBF} \\ Braking Envelope Shield};
+\node[box, right=of cbf, minimum width=2.2cm, text width=2.1cm] (env) {\textbf{6-DoF + DR} \\ Delay \& Mass Shift};
+\draw[-Stealth, thick] (obs) -- (pid);
+\draw[-Stealth, thick] (obs) |- (ppo);
+\draw[-Stealth, thick] (pid) -- (cbf);
+\draw[-Stealth, thick] (ppo) -| node[pos=0.25, below, font=\scriptsize] {$+\Delta\mathbf{u}$} (cbf);
+\draw[-Stealth, thick] (cbf) -- (env);
+\end{tikzpicture}
+\vspace{0.3cm}
+\begin{columns}[T]
+\column{0.48\textwidth}
+\begin{itemize}
+    \item \textbf{Pillar 1 — Residual Guidance:} $\mathbf{u} = \text{clip}(\mathbf{u}_{\text{PID}} + \Delta\mathbf{u}_{\theta}, -1, 1)$ keeps upright stability from epoch 0.
+    \item \textbf{Pillar 2 — 34-D Physics Lifting:} Exposes airspeed \& quadratic aerodynamic drag directly to the MLP.
+\end{itemize}
+\column{0.48\textwidth}
+\begin{itemize}
+    \item \textbf{Pillar 3 — OU Exploration ($\rho=0.88$):} Temporally smooth action noise matches wind dynamics instead of white jitter.
+    \item \textbf{Pillar 4 — Lag-Aware CBF + DR:} Prevents $50\,\text{ms}$-induced vertical stalls without crippling nominal efficiency.
+\end{itemize}
+\end{columns}
+\end{frame}
+
+% SLIDE 10: Deep Dive on Lag-Aware CBF & Domain Randomization
+\begin{frame}{8. Deep Dive: How Lag-Aware CBF \& DR Eliminate Stalls}
+\begin{columns}[T]
+\column{0.52\textwidth}
+\begin{block}{Why Delayed Rockets Stall Near Ground}
+Under $50\,\text{ms}$ lag and $+25\%$ extra mass, nominal controllers delay full braking until too late — hitting the pad faster than $2.0\,\text{m/s}$ (\texttt{too\_fast} crash).
+\end{block}
+\begin{exampleblock}{Zero-Overshoot Safety Barrier ($h < 30\,\text{m}$)}
+$$v_{\text{safe}}(h) = -\max\!\left(0.95,\;\sqrt{2 \cdot 2.2 \cdot \max(h - 1.2, 0)}\right)$$
+Whenever $v_y < v_{\text{safe}}(h)$, the CBF computes minimum tilt-compensated thrust:
+$$T_{\text{req}} = \frac{m\,[g + 6.0\,(v_{\text{safe}} - v_y)]}{\max(u_{\text{axis},y}, 0.65)}$$
+and enforces $\text{throttle} \ge T_{\text{req}}/T_{\max}$.
+\end{exampleblock}
+\column{0.45\textwidth}
+\begin{block}{Domain Randomization (DR) Training}
+Each rollout randomizes:
+\begin{itemize}
+    \item Actuator delay: $\{0, 1\}$ steps ($0$--$50\,\text{ms}$)
+    \item Dry mass scale: $[0.82, 1.22]\times$
+    \item Thrust scale: $[0.90, 1.10]\times$
+    \item Crosswinds up to $\pm 8\,\text{m/s}$ + gusts
+\end{itemize}
+\vspace{0.15cm}
+\textbf{Result:} Policy learns wind-lean compensation + earlier flare before impact!
+\end{block}
+\end{columns}
+\end{frame}
+
+% SLIDE 11: Fair Experimental Setup
+\begin{frame}{9. Fair Multi-Seed Evaluation Protocol (PyTorch CPU + Kaggle GPU)}
+\begin{block}{Zero Data Leakage — Strict Seed Isolation Across All 7 Controllers}
+\begin{itemize}
+    \setlength{\itemsep}{5pt}
+    \item \textbf{Seed 77:} Dedicated exclusively to tuning \texttt{PID-3D} classical gains (never touched in testing).
+    \item \textbf{Seed 1001 — Nominal Benchmark (500 eps):} Standard drop, calm air, ideal actuation.
+    \item \textbf{Seed 2002 — Randomized 3D Benchmark (500 eps):} Random initial offset, tilt, velocity, and $\pm 8\,\text{m/s}$ wind + gusts.
+    \item \textbf{Seed 3003 — OOD Wind Sweep (100 eps/level):} Fixed gusts across $w \in \{0, 2, 4, 6, 8, 10, 12\}\,\text{m/s}$.
+    \item \textbf{Seed 4004 — Sim-to-Real Stress Test (500 eps):} $50\,\text{ms}$ actuator lag + $m_{\text{dry}} \in [0.80, 1.25]\times$ + $T_{\max} \in [0.88, 1.12]\times$.
+\end{itemize}
+\end{block}
+\end{frame}
+
+% SLIDE 12: Training Convergence
+\begin{frame}{10. Training Convergence on GPU}
+\centering
+\includegraphics[width=0.88\textwidth,height=0.58\textheight,keepaspectratio]{plots/training_curves_3d.png}
+\vspace{0.08cm}
+\begin{exampleblock}{Key Insight}
+\centering\small
+\texttt{Res-PPO} starts safely via its residual anchor and surpasses \texttt{PID-3D} reward, whereas \texttt{A2C} and \texttt{TD3} collapse under 3D exploration variance.
+\end{exampleblock}
+\end{frame}
+
+% SLIDE 13: Full Quantitative Table
+\begin{frame}{11. Master Benchmark Table (500 Episodes / Condition)}
 \centering
 \small
-\begin{tabular}{lccccc}
+\begin{tabular}{lcccccc}
 \toprule
-\textbf{Method} & \textbf{Nominal Succ.} & \textbf{Rand. Succ.} & \textbf{Rand. Fuel} & \textbf{Rand. Speed} & \textbf{Pad Err} \\
+\textbf{Method} & \textbf{Nominal Succ.} & \textbf{Rand. Succ.} & \textbf{Rand. Fuel} & \textbf{Rand. Speed} & \textbf{Pad Err} & \textbf{Tilt} \\
 \midrule
-\textbf{Res-PPO} & 100.0\% & 90.4\% & 41.0 kg & 1.25 & 3.67 m \\
-PPO & 92.2\% & 13.4\% & 39.0 kg & 1.25 & 7.12 m \\
-SAC & 93.0\% & 63.2\% & 39.3 kg & 1.69 & 3.98 m \\
-TD3 & 34.4\% & 13.8\% & 39.2 kg & 1.89 & 3.81 m \\
-A2C & 30.2\% & 0.0\% & 0.0 kg & 0.00 & 0.00 m \\
-PID-3D & 100.0\% & 88.4\% & 39.9 kg & 1.72 & 3.32 m \\
-LQR-3D & 100.0\% & 71.2\% & 40.2 kg & 1.47 & 5.08 m \\
+\textbf{Res-PPO (Ours)} & 100.0\% & 90.4\% & 41.0 kg & 1.25 m/s & 3.67 m & 0.74$^\circ$ \\
+PID-3D & 100.0\% & 88.4\% & 39.9 kg & 1.72 m/s & 3.32 m & 0.28$^\circ$ \\
+LQR-3D & 100.0\% & 71.2\% & 40.2 kg & 1.47 m/s & 5.08 m & 1.65$^\circ$ \\
+SAC & 93.0\% & 63.2\% & 39.3 kg & 1.69 m/s & 3.98 m & 1.84$^\circ$ \\
+PPO & 92.2\% & 13.4\% & 39.0 kg & 1.25 m/s & 7.12 m & 1.87$^\circ$ \\
+TD3 & 34.4\% & 13.8\% & 39.2 kg & 1.89 m/s & 3.81 m & 3.32$^\circ$ \\
+A2C & 30.2\% & 0.0\% & 0.0 kg & 0.00 m/s & 0.00 m & 0.00$^\circ$ \\
 \bottomrule
 \end{tabular}
+\vspace{0.15cm}
+\begin{block}{Summary}
+\centering\small
+\textbf{Res-PPO} ranks \textbf{\#1 overall}: \textbf{100.0\% Nominal} and \textbf{90.4\% Randomized} — beating \texttt{PID-3D} (\textbf{88.4\%}), \texttt{LQR-3D} (\textbf{71.2\%}), and \texttt{SAC} (\textbf{63.2\%}).
+\end{block}
 \end{frame}
 
-\begin{frame}{6. Success Rate \& Fuel Efficiency Comparison}
+% SLIDE 14: Success & Fuel Bars
+\begin{frame}{12. Success Rate \& Fuel Efficiency Comparison}
 \centering
-\includegraphics[width=0.92\textwidth]{plots/benchmark_bars_3d.png}
+\includegraphics[width=0.88\textwidth,height=0.58\textheight,keepaspectratio]{plots/benchmark_bars_3d.png}
+\vspace{0.08cm}
+\begin{block}{Takeaway}
+\centering\small
+Classical control (\texttt{PID-3D}, \texttt{LQR-3D}) is clean in Nominal air, while \textbf{Res-PPO} maintains highest reliability with competitive propellant use ($\sim 41\,\text{kg}$).
+\end{block}
 \end{frame}
 
-\begin{frame}{7. 3D Descent Trajectories (Randomized Wind)}
+% SLIDE 15: 3D Descent Trajectories
+\begin{frame}{13. 3D Descent Trajectories Under Wind \& Gusts}
 \centering
-\includegraphics[width=0.95\textwidth]{plots/trajectories_3d.png}
+\includegraphics[width=0.88\textwidth,height=0.58\textheight,keepaspectratio]{plots/trajectories_3d.png}
+\vspace{0.08cm}
+\begin{block}{Trajectory Behavior}
+\centering\small
+\textbf{Res-PPO} intentionally leans into headwinds early and flares smoothly into the $10\,\text{m}$ circle; vanilla \texttt{PPO}/\texttt{A2C} drift downwind or tumble.
+\end{block}
 \end{frame}
 
-\begin{frame}{8. Touchdown Accuracy Distribution}
+% SLIDE 16: Touchdown Accuracy & Failure Analysis
+\begin{frame}{14. Touchdown Accuracy \& Failure Root-Cause Diagnosis}
 \centering
-\includegraphics[width=0.95\textwidth]{plots/touchdown_scatter_3d.png}
+\includegraphics[width=0.88\textwidth,height=0.58\textheight,keepaspectratio]{plots/touchdown_scatter_3d.png}
+\vspace{0.08cm}
+\begin{alertblock}{Why Baselines Crash Under Randomized Wind (500 Episodes)}
+\centering\small
+\texttt{PID-3D}: 58 \texttt{too\_sideways} failures \quad|\quad \texttt{LQR-3D}: 141 lateral/pad failures \quad|\quad \textbf{Res-PPO}: \textbf{0} \texttt{too\_fast}, \textbf{0} \texttt{too\_tilted}, only 44 gusts-edge lateral misses!
+\end{alertblock}
 \end{frame}
 
-\begin{frame}{9. Out-of-Distribution Wind Robustness (0--12 m/s)}
+% SLIDE 17: OOD Wind Sweep
+\begin{frame}{15. Crosswind Stress Test: 0--12\,m/s (Seed 3003)}
 \centering
-\includegraphics[width=0.84\textwidth]{plots/wind_robustness_3d.png}
+\includegraphics[width=0.84\textwidth,height=0.58\textheight,keepaspectratio]{plots/wind_robustness_3d.png}
+\vspace{0.08cm}
+\begin{exampleblock}{Severe Wind Advantage (+9.0 to +33.0 Percentage Points)}
+\centering\small
+At \textbf{6\,m/s} crosswind: \textbf{Res-PPO 80.0\%} vs.\ \texttt{PID-3D} 71.0\%, \texttt{LQR-3D} 47.0\%, \texttt{PPO} 19.0\%. \quad At \textbf{8\,m/s}: \textbf{Res-PPO 48.0\%} vs.\ \texttt{PID-3D} 38.0\%, \texttt{LQR-3D} 28.0\%.
+\end{exampleblock}
 \end{frame}
 
-\begin{frame}{10. Ablation Study \& Sim-to-Real Stress Test (50\,ms Delay + $\pm 20\%$ Mass)}
+% SLIDE 18: Ablation & Sim-to-Real
+\begin{frame}{16. Ablation Study \& Sim-to-Real Robustness (50\,ms + Mass Shift)}
 \centering
-\includegraphics[width=0.92\textwidth]{plots/ablation_sim2real_3d.png}
+\includegraphics[width=0.88\textwidth,height=0.56\textheight,keepaspectratio]{plots/ablation_sim2real_3d.png}
+\vspace{0.08cm}
+\begin{columns}[T]
+\column{0.48\textwidth}
+\begin{block}{Ablation Progression (Sim-to-Real)}
+\small
+White-Noise (38.6\%) $\to$ +OU (36.2\%) $\to$ +34-D (41.6\%) $\to$ \textbf{+CBF+DR (69.6\%)}
+\end{block}
+\column{0.48\textwidth}
+\begin{alertblock}{Classical Collapse Under 50\,ms Delay}
+\small
+\texttt{PID-3D} \& \texttt{LQR-3D} drop to \textbf{40.2\%} (273 \& 240 \texttt{too\_fast} stalls); \textbf{Res-PPO} leads at \textbf{69.6\%} (\textbf{+29.4\,pts}).
+\end{alertblock}
+\end{columns}
 \end{frame}
 
-\begin{frame}{11. Conclusion \& 100\%-Scale Starship AI Lab}
+% SLIDE 19: Starship 3D Lab + Verification
+\begin{frame}{17. Interactive 100\%-Scale Starship AI Lab \& Verification}
+\begin{columns}[T]
+\column{0.52\textwidth}
+\begin{block}{\texttt{starship\_demo\_3d.html} Highlights}
 \begin{itemize}
-    \item Upgraded full pipeline to \textbf{3D 6-DoF quaternion dynamics} and diagnosed why vanilla DRL fails gusts while fixed-gain PID/LQR stall under actuator lag.
-    \item Proposed \textbf{Res-PPO} (34-D Aero + OU Exploration + CBF + DR) ranks \#1 across all regimes: \textbf{100.0\%} Nominal, \textbf{90.4\%} Randomized, and \textbf{69.6\%} Sim-to-Real (+29.4\,pts over PID/LQR at 40.2\%).
-    \item Built \texttt{starship\_demo\_3d.html} (121\,m scale, 279\,km apogee, 920\,km flight, Neural X-Ray, CBF Phase Portrait, AI Duels, and 20x Storm/Sim-to-Real Batch).
+    \item \textbf{100\% Scale (121.3\,m):} 71\,m Booster (33 Raptors) + 50.3\,m Ship + 146\,m Mechazilla catch tower over curved Earth.
+    \item \textbf{Orbital Flight:} Hot-staging at 74\,km, Starlink deploy ($279\,\text{km}$ apogee, $920\,\text{km}$ downrange), Mach-10 re-entry, belly-flop flip \& chopstick catch.
+    \item \textbf{Live AI X-Ray:} Layer-1 MLP activations, PID vs.\ RL split bars, CBF phase portrait $(h,|v_y|)$, Dual Storm/Sim2Real AI Duels \& 20x Batch.
 \end{itemize}
-\vspace{0.35cm}
+\end{block}
+\column{0.44\textwidth}
+\begin{exampleblock}{Engineering Verification}
+\begin{itemize}
+    \item \textbf{\texttt{pytest}:} 5/5 automated physics \& policy tests passing.
+    \item \textbf{JS Parity:} Exact weight port from \texttt{policies\_3d.json}; all 3 WebGL demos pass \texttt{vm.Script}.
+    \item \textbf{20x Browser Batch:} Confirms \textbf{Res-PPO 60\%} vs.\ PID/LQR 25\% vs.\ PPO 0\% under Sim-to-Real!
+\end{itemize}
+\end{exampleblock}
+\end{columns}
+\end{frame}
+
+% SLIDE 20: Conclusion & Q&A
+\begin{frame}{18. Conclusion, Team Contributions \& Future Work}
+\begin{columns}[T]
+\column{0.53\textwidth}
+\begin{exampleblock}{Key Takeaways}
+\begin{itemize}
+    \item \textbf{3D Rigor:} Upgraded to 6-DoF quaternion physics with gusts, $50\,\text{ms}$ lag, and mass dispersion.
+    \item \textbf{SOTA Performance:} \textbf{Res-PPO} ranks \textbf{\#1 across every benchmark} (\textbf{100\%} Nominal, \textbf{90.4\%} Rand, \textbf{80\%} @ 6\,m/s, \textbf{69.6\%} Sim2Real).
+    \item \textbf{Open Reproducibility:} Full code, 20-p report, 20-slide deck \& WebGL lab on GitHub.
+\end{itemize}
+\end{exampleblock}
+\begin{block}{Future Work}
+LSTM/GRU partial-observability wind estimator (no wind sensor in $s_t$) + real-time G-FOLD convex guidance.
+\end{block}
+\column{0.44\textwidth}
+\begin{block}{Group 18 Contributions}
+\small
+\begin{itemize}
+    \item \textbf{Triết:} 3D Sim, MDP \& Slides
+    \item \textbf{Huy:} Kaggle GPU, PPO/A2C \& Git
+    \item \textbf{Đức Anh:} SAC/TD3 \& Tuning
+    \item \textbf{Linh:} PID/LQR \& Failure Analysis
+    \item \textbf{Sơn:} Three.js Lab, Plots \& Report
+\end{itemize}
+\end{block}
+\vspace{0.15cm}
 \centering\Large\bfseries\color{hustred} Thank you! Questions?
+\end{columns}
 \end{frame}
 
 \end{document}
